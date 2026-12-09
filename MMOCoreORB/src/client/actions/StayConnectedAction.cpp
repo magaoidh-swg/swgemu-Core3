@@ -180,6 +180,7 @@ public:
 		if (core.options.get<bool>("/controlStdin", false) && control == nullptr) {
 			control = new ControlChannel();
 			control->setCompanion(companion);
+			companion->setControl(control);
 			control->start(core);
 		}
 

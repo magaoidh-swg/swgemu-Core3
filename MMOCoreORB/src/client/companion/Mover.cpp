@@ -54,6 +54,17 @@ Mover::Mover(ClientCore& core) : Logger("Mover") {
 	setLogLevel(static_cast<Logger::LogLevel>(ClientCore::getLogLevel()));
 }
 
+void Mover::setRunSpeed(float base) {
+	if (base < 0.5f)
+		return;
+
+	bool usingMax = std::abs(speed - getMaxSpeed()) < 0.05f;
+	runSpeed = base;
+
+	if (usingMax || speed > getMaxSpeed())
+		speed = getMaxSpeed();
+}
+
 float Mover::distance2d(const ObjectPosition& a, const ObjectPosition& b) {
 	float dx = a.x - b.x;
 	float dy = a.y - b.y;

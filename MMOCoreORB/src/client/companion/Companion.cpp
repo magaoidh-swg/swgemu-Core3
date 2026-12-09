@@ -24,6 +24,15 @@
  *                       zoneChanged, corrected, trailTooLong), targetId,
  *                       x, y, z, cellId, travelled
  *
+ *   engagementStarted   targetId, targetName, leaderId, range
+ *   engagementStopped   reason (leaderPeace, targetDead, targetLost,
+ *                       incapacitated, dead, playerTarget, disabled, peace,
+ *                       retarget), targetId, leaderId
+ *
+ * Ability results are abilityResult events (name, ok, error, errorName,
+ * detail, cooldown, actionCount, id). id is "assist" for the rotation and
+ * "attack" (or the request id) for the attack command.
+ *
  * The server's group commands, for reference (server/zone/managers/group/
  * GroupManager.cpp): /join takes the pending invite, /decline refuses it,
  * /leavegroup sends "@group:removed" to the one leaving, /disband sends
@@ -36,6 +45,7 @@
 #include "client/ClientCore.h"
 #include "client/zone/Zone.h"
 #include "client/zone/world/WorldState.h"
+#include "client/control/ControlChannel.h"
 
 namespace {
 	const uint64 LEAVE_REQUEST_WINDOW_MS = 15000;	// our leavegroup explains a loss this long after
@@ -45,6 +55,7 @@ namespace {
 	const uint64 INVITER_NAME_WAIT_MS = 5000;		// for the inviter's baselines
 
 	const uint64 STAND_RETRY_MS = 3000;			// re-send /stand while still not upright
+	const uint64 ABILITY_RESULT_TIMEOUT_MS = 3000;	// some failures never get a CommandQueueRemove
 	const size_t MAX_MOVE_POINTS = 64;
 	const float MAX_MOVE_LENGTH = 500.f;			// metres per moveTo
 
@@ -63,6 +74,23 @@ Companion::Companion(ClientCore& core) : Logger("Companion"), mover(core) {
 	inviteDelayMs = core.options.get<int>("/companion/inviteDelayMs", 750);
 
 	lastZone = nullptr;
+	control = nullptr;
+
+	assistEnabled = false;
+	assistRange = 0;
+	rotationCursor = 0;
+	engaged = false;
+	engageTarget = 0;
+	swung = false;
+	holdFire = false;
+	assistDriving = false;
+	abilityWaiting = false;
+	abilitySentMs = 0;
+	nextAbilityMs = 0;
+	assistDestinationValid = false;
+	lookAtSentFor = 0;
+	lookAtSentMs = 0;
+
 	lastGroupID = 0;
 	joinSeenMs = 0;
 	lastInviterID = 0;
@@ -119,9 +147,20 @@ void Companion::tick(ClientCore& core) {
 		lastInviteCounter = 0;
 		inviteSeenMs = 0;
 		groupLostMs = 0;
+		engaged = false;
+		assistDriving = false;
+		abilityWaiting = false;
+		holdFire = false;
+		assistDestinationValid = false;
 	}
 
+	WorldState::CombatView selfView;
+
+	if (world->getCombatView(world->getSelfID(), selfView) && selfView.effectiveRunSpeed > 0.5f)
+		mover.setRunSpeed(selfView.effectiveRunSpeed);
+
 	tickGroup(core, zone, world, now);
+	tickAssist(core, zone, world, now);
 	tickMovement(core, zone, world, now);
 }
 
@@ -211,8 +250,6 @@ void Companion::handleInvite(ClientCore& core, Zone* zone, WorldState* world, ui
 	if (inviterName.isEmpty() && now - inviteSeenMs < INVITER_NAME_WAIT_MS)
 		return; // its baselines may still be on the way
 
-	inviteSeenMs = 0;
-
 	String action, reason;
 
 	if (!autoJoin) {
@@ -238,8 +275,10 @@ void Companion::handleInvite(ClientCore& core, Zone* zone, WorldState* world, ui
 	ev["action"] = action.toCharArray();
 	ev["reason"] = reason.toCharArray();
 
-	if (action != "ignore")
-		ev["actionCount"] = zone->sendCommand(action, UnicodeString(""), 0, "companion");
+	if (action != "ignore" && !sendGameCommand(core, zone, action, UnicodeString(""), "", "companion", ""))
+		return; // queue full: try again next tick, the invite is still pending
+
+	inviteSeenMs = 0;
 
 	info() << "Group invite from " << inviterName << ": " << action << " (" << reason << ")";
 
@@ -252,21 +291,21 @@ void Companion::tickMovement(ClientCore& core, Zone* zone, WorldState* world, ui
 	if (mover.hasPath()) {
 		uint8 posture = world->getSelfPosture();
 
-		// Move only upright. Sitting, crouched, prone or lying down: stand up
-		// first; knocked down, incapacitated or dead: wait.
+		// Move only upright. Sitting, crouched, prone, lying or knocked down:
+		// stand first. Incapacitated or dead: wait.
 		if (posture != 0) {
 			mover.setHold(true);
 
-			if ((posture == 1 || posture == 2 || posture == 7 || posture == 8) && now - standRequestedMs >= STAND_RETRY_MS) {
-				standRequestedMs = now;
-				zone->sendCommand("stand", UnicodeString(""), 0, "companion");
+			if ((posture == 1 || posture == 2 || posture == 7 || posture == 8 || posture == 12) && now - standRequestedMs >= STAND_RETRY_MS) {
+				if (sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
+					standRequestedMs = now;
 			}
 		} else {
 			mover.setHold(false);
 		}
 	}
 
-	if (mode == MODE_FOLLOW)
+	if (mode == MODE_FOLLOW && !assistDriving)
 		tickFollow(core, world, now);
 
 	Mover::TickResult result = mover.tick(core, now);
@@ -655,9 +694,353 @@ void Companion::stopFollow(ClientCore& core, const char* reason) {
 	followStateReason = "";
 }
 
+bool Companion::sendGameCommand(ClientCore& core, Zone* zone, const String& name, const UnicodeString& arguments, const String& target, const String& requestId, const String& via) {
+	if (control != nullptr)
+		return control->enqueueCommand(name, arguments, target, requestId, via);
+
+	if (zone == nullptr)
+		return false;
+
+	uint64 targetID = 0;
+
+	if (!target.isEmpty()) {
+		WorldState* world = zone->getWorld();
+
+		if (world == nullptr || !world->resolveTarget(target, targetID))
+			return false;
+	}
+
+	return zone->sendCommand(name, arguments, targetID, requestId) != 0;
+}
+
+bool Companion::setAssist(const JSONSerializationType& request, String& error) {
+	bool turningOff = request.contains("on") && request["on"].is_boolean() && !request["on"].get<bool>();
+
+	if (turningOff) {
+		assistEnabled = false;
+		return true;
+	}
+
+	if (request.contains("range") && request["range"].is_number())
+		assistRange = Math::max(0.f, request["range"].get<float>());
+
+	if (request.contains("rotation")) {
+		if (!request["rotation"].is_array() || request["rotation"].empty()) {
+			error = "rotation is empty";
+			return false;
+		}
+
+		std::vector<Ability> next;
+
+		for (auto& entry : request["rotation"]) {
+			if (!entry.is_object()) {
+				error = "rotation entries must be objects";
+				return false;
+			}
+
+			Ability ability;
+			ability.name = String(entry.value("name", std::string()).c_str()).trim().toLowerCase();
+
+			if (ability.name.isEmpty() || ability.name.indexOf(' ') != -1) {
+				error = "rotation ability needs a single command name";
+				return false;
+			}
+
+			ability.args = String(entry.value("args", std::string()).c_str());
+			ability.minIntervalMs = entry.value("minIntervalMs", 0);
+
+			if (ability.minIntervalMs < 0)
+				ability.minIntervalMs = 0;
+
+			next.push_back(ability);
+		}
+
+		rotation.swap(next);
+		rotationCursor = 0;
+	}
+
+	if (rotation.empty()) {
+		error = "rotation is empty";
+		return false;
+	}
+
+	assistEnabled = true;
+	holdFire = false;
+	return true;
+}
+
+void Companion::notePeace() {
+	holdFire = true;
+}
+
+float Companion::assistStopRange(const WorldState::CombatView& self) const {
+	float weapon = self.weaponMaxRange;
+	float stop = 3.f;
+
+	if (weapon > 1.f) {
+		stop = self.weaponIdealRange > 1.f ? self.weaponIdealRange : Math::max(0.5f, weapon - 0.5f);
+
+		if (stop > weapon - 0.25f)
+			stop = Math::max(0.5f, weapon - 0.25f);
+	}
+
+	if (assistRange > 0.f) {
+		stop = assistRange;
+
+		if (weapon > 1.f)
+			stop = Math::min(stop, Math::max(0.5f, weapon - 0.25f));
+	}
+
+	return stop;
+}
+
+void Companion::stopEngagement(ClientCore& core, Zone* zone, const char* reason, bool sendPeace) {
+	if (!engaged)
+		return;
+
+	uint64 target = engageTarget;
+	WorldState* world = zone != nullptr ? zone->getWorld() : nullptr;
+	uint64 leader = world != nullptr ? world->getLeaderID() : 0;
+
+	if (sendPeace && swung && zone != nullptr)
+		sendGameCommand(core, zone, "peace", UnicodeString(""), "", "companion", "assist");
+
+	engaged = false;
+	engageTarget = 0;
+	swung = false;
+	abilityWaiting = false;
+	assistDriving = false;
+	assistDestinationValid = false;
+	mover.clearPath();
+
+	if (mode == MODE_FOLLOW) {
+		mover.setStopShort(followDistance);
+		mover.setStopOnArrival(false);
+	} else {
+		mover.setStopShort(0);
+	}
+
+	JSONSerializationType ev;
+	ev["reason"] = reason;
+	ev["targetId"] = target;
+	ev["leaderId"] = leader;
+	core.emitEvent("engagementStopped", ev);
+}
+
+void Companion::tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
+	assistDriving = false;
+
+	std::vector<CommandNote> notes;
+	world->takeCommandNotes(notes);
+
+	if (!assistEnabled) {
+		if (engaged)
+			stopEngagement(core, zone, "disabled", false);
+
+		return;
+	}
+
+	for (auto& note : notes) {
+		if (note.requestId != "assist")
+			continue;
+
+		abilityWaiting = false;
+
+		for (auto& ability : rotation) {
+			if (ability.name != note.command)
+				continue;
+
+			uint64 waitMs = note.ok && note.cooldown > 0.f ? (uint64) (note.cooldown * 1000.f) : 0;
+
+			if ((uint64) ability.minIntervalMs > waitMs)
+				waitMs = (uint64) ability.minIntervalMs;
+
+			uint64 ready = now + waitMs;
+
+			if (ready > ability.nextReadyMs)
+				ability.nextReadyMs = ready;
+
+			if (note.ok && ready > nextAbilityMs)
+				nextAbilityMs = ready;
+		}
+	}
+
+	if (abilityWaiting && now - abilitySentMs >= ABILITY_RESULT_TIMEOUT_MS)
+		abilityWaiting = false;
+
+	if (holdFire) {
+		if (engaged)
+			stopEngagement(core, zone, "peace", false);
+
+		WorldState::CombatView leader;
+
+		if (world->getCombatView(world->getLeaderID(), leader) && !leader.inCombat)
+			holdFire = false;
+		else
+			return;
+	}
+
+	uint64 leaderID = world->getLeaderID();
+	WorldState::CombatView self;
+	WorldState::CombatView leader;
+	WorldState::CombatView foe;
+	world->getCombatView(world->getSelfID(), self);
+	bool haveLeader = world->getCombatView(leaderID, leader);
+
+	if (engaged) {
+		const char* stop = nullptr;
+
+		if (!self.present)
+			stop = "targetLost";
+		else if (!self.alive || self.posture == 13 || self.posture == 14)
+			stop = self.posture == 14 ? "dead" : "incapacitated";
+		else if (!haveLeader || !leader.inCombat)
+			stop = "leaderPeace";
+		else if (!world->getCombatView(leader.targetID, foe) || !foe.present)
+			stop = "targetLost";
+		else if (!foe.alive || foe.posture == 14)
+			stop = "targetDead";
+		else if (foe.player)
+			stop = "playerTarget";
+		else if (leader.targetID != engageTarget)
+			stopEngagement(core, zone, "retarget", false);
+
+		if (stop != nullptr) {
+			bool peace = swung && self.alive && self.posture != 13 && self.posture != 14;
+			stopEngagement(core, zone, stop, peace);
+			return;
+		}
+	}
+
+	bool leaderFighting = haveLeader && leader.inCombat && leader.targetID != 0 && leader.targetID != world->getSelfID();
+
+	if (!leaderFighting || !world->getCombatView(leader.targetID, foe) || !foe.present || !foe.alive || foe.player)
+		return;
+
+	float range = assistStopRange(self);
+
+	if (!engaged) {
+		engaged = true;
+		engageTarget = leader.targetID;
+		swung = false;
+
+		JSONSerializationType ev;
+		ev["targetId"] = engageTarget;
+		ev["targetName"] = world->getObjectName(engageTarget).toCharArray();
+		ev["leaderId"] = leaderID;
+		ev["range"] = range;
+		core.emitEvent("engagementStarted", ev);
+	}
+
+	assistDriving = true;
+
+	if (mode == MODE_MOVETO)
+		finishMove(core, "replaced");
+
+	ObjectPosition foePos;
+
+	if (mover.isPositionKnown() && world->getPosition(engageTarget, foePos)) {
+		const ObjectPosition& selfPos = mover.getPosition();
+
+		if (selfPos.sameFrame(foePos)) {
+			float dist = Mover::distance2d(selfPos, foePos);
+			bool foeMoved = !assistDestinationValid || !assistDestination.sameFrame(foePos) || Mover::distance2d(assistDestination, foePos) > 1.5f;
+
+			if (dist > range + 0.75f && (!mover.hasPath() || foeMoved)) {
+				std::deque<Mover::Waypoint> path;
+				path.push_back(Mover::Waypoint(foePos));
+				mover.setPath(path, 0, range);
+				assistDestination = foePos;
+				assistDestinationValid = true;
+			} else if (dist <= range + 0.75f) {
+				mover.clearPath();
+				assistDestinationValid = false;
+			}
+		}
+	}
+
+	if (self.posture != 0)
+		return;
+
+	ObjectPosition selfPos;
+	bool inRange = false;
+
+	if (mover.isPositionKnown() && world->getPosition(engageTarget, foePos)) {
+		selfPos = mover.getPosition();
+
+		if (selfPos.sameFrame(foePos))
+			inRange = Mover::distance2d(selfPos, foePos) <= range + 0.75f;
+	}
+
+	if (!inRange)
+		return;
+
+	if (control != nullptr && control->queued() > 0)
+		return;
+
+	if (abilityWaiting || now < nextAbilityMs)
+		return;
+
+	// The ability packet carries the target id. The look-at update is so the
+	// rest of the client (and other players) see who we are fighting. Send
+	// it once, then swing even if the CREO6 echo has not come back yet.
+	if (self.targetID != engageTarget && (lookAtSentFor != engageTarget || now - lookAtSentMs >= 2000)) {
+		bool sent = false;
+
+		if (control != nullptr)
+			sent = control->enqueueTarget(engageTarget, "assist", "assist");
+		else
+			sent = zone->sendTargetUpdate(engageTarget);
+
+		if (sent) {
+			lookAtSentFor = engageTarget;
+			lookAtSentMs = now;
+			return;
+		}
+	}
+
+	if (rotation.empty())
+		return;
+
+	int count = (int) rotation.size();
+
+	for (int n = 0; n < count; ++n) {
+		int index = (rotationCursor + n) % count;
+		Ability& ability = rotation[index];
+
+		if (now < ability.nextReadyMs)
+			continue;
+
+		UnicodeString args(ability.args.toCharArray());
+
+		if (!sendGameCommand(core, zone, ability.name, args, String::valueOf(engageTarget), "assist", "assist"))
+			return;
+
+		rotationCursor = (index + 1) % count;
+
+		if (ability.minIntervalMs > 0)
+			ability.nextReadyMs = now + (uint64) ability.minIntervalMs;
+
+		abilityWaiting = true;
+		abilitySentMs = now;
+		swung = true;
+		return;
+	}
+}
+
 JSONSerializationType Companion::snapshot(ClientCore& core) {
 	JSONSerializationType json;
 	json["autoJoin"] = autoJoin;
+	json["assist"] = assistEnabled;
+
+	if (assistEnabled) {
+		JSONSerializationType assist;
+		assist["range"] = assistRange;
+		assist["engaged"] = engaged;
+		assist["targetId"] = engageTarget;
+		assist["holdFire"] = holdFire;
+		json["assistState"] = assist;
+	}
 
 	Zone* zone = core.zone;
 	WorldState* world = zone != nullptr ? zone->getWorld() : nullptr;
