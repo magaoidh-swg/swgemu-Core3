@@ -42,6 +42,7 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 		{"loginOnly", false},
 		{"waitAfterZone", 0},
 		{"jsonEvents", false},
+		{"controlStdin", false},
 		{"logoutMode", ""},
 		{"actions", JSONSerializationType::array()}
 	};
@@ -102,6 +103,7 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 		("env", po::value<std::string>(), "Environment file to load")
 		("wait-after-zone", po::value<int>(), "Seconds to wait before shutdown (runs after logout; use --stay to hold the character in the world)")
 		("json-events", "Write state changes to stdout as one JSON object per line ({\"event\":...})")
+		("control-stdin", "With --stay: read control commands from stdin, one JSON object per line ({\"cmd\":...})")
 		("logout-mode", po::value<std::string>(), "How logoutCharacter leaves the world: safe (sit + /logout, wait for the server) or disconnect");
 
 	po::variables_map vm;
@@ -181,6 +183,7 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 	if (vm.count("login-only")) config["loginOnly"] = true;
 	if (vm.count("wait-after-zone")) config["waitAfterZone"] = vm["wait-after-zone"].as<int>();
 	if (vm.count("json-events")) config["jsonEvents"] = true;
+	if (vm.count("control-stdin")) config["controlStdin"] = true;
 	if (vm.count("logout-mode")) config["logoutMode"] = vm["logout-mode"].as<std::string>();
 
 	{
@@ -482,6 +485,12 @@ static void* stopSignalThreadMain(void* arg) {
 	return nullptr;
 }
 
+void ClientCore::requestStop() {
+	// Same effect as a first SIGTERM, without a signal number
+	int expected = 0;
+	stopCount.compare_exchange_strong(expected, 1);
+}
+
 void ClientCore::installStopSignalHandling() {
 	// Block SIGINT/SIGTERM in this thread before any other thread exists, so
 	// every thread inherits the mask and the signals only reach sigwait()
@@ -525,8 +534,11 @@ void ClientCore::emitEvent(const char* event, const JSONSerializationType& field
 		}
 	}
 
+	// Chat and names come from other players: never let invalid UTF-8 throw
+	std::string text = line.dump(-1, ' ', false, JSONSerializationType::error_handler_t::replace);
+
 	Locker locker(&eventMutex);
-	std::cout << line.dump() << std::endl;
+	std::cout << text << std::endl;
 }
 
 void ClientCore::executeActions() {

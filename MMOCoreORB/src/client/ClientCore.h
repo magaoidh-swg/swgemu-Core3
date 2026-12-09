@@ -141,6 +141,9 @@ public:
 
 	static void installStopSignalHandling();
 
+	/** Ask a long-running session to log out, as a first SIGTERM would. */
+	static void requestStop();
+
 	// ===== Structured events =====
 	/**
 	 * Write one JSON object on its own line to stdout (only when the
