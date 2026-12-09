@@ -49,6 +49,7 @@ private:
 	uint64 lastGroupID;
 	uint64 joinSeenMs;		// groupJoined waits for the group's members
 	uint64 lastInviterID;
+	uint64 lastInviteCounter;
 	uint64 inviteSeenMs;		// when lastInviterID was first seen, 0 = handled
 	uint64 groupLostMs;		// when our group id went to 0, 0 = not pending
 	uint64 lostGroupID;

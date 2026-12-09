@@ -42,6 +42,7 @@ Companion::Companion(ClientCore& core) : Logger("Companion"), mover(core) {
 	lastGroupID = 0;
 	joinSeenMs = 0;
 	lastInviterID = 0;
+	lastInviteCounter = 0;
 	inviteSeenMs = 0;
 	groupLostMs = 0;
 	lostGroupID = 0;
@@ -77,6 +78,7 @@ void Companion::tick(ClientCore& core) {
 		lastGroupID = 0;
 		joinSeenMs = 0;
 		lastInviterID = 0;
+		lastInviteCounter = 0;
 		inviteSeenMs = 0;
 		groupLostMs = 0;
 	}
@@ -87,10 +89,13 @@ void Companion::tick(ClientCore& core) {
 
 void Companion::tickGroup(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
 	// ===== Invites =====
-	uint64 inviterID = world->getSelfInviterID();
+	uint64 inviteCounter = 0;
+	uint64 inviterID = world->getSelfInviterID(&inviteCounter);
 
-	if (inviterID != lastInviterID) {
+	// The counter tells a second invite from the same player from the first
+	if (inviterID != lastInviterID || inviteCounter != lastInviteCounter) {
 		lastInviterID = inviterID;
+		lastInviteCounter = inviteCounter;
 		inviteSeenMs = inviterID != 0 ? now : 0;
 	}
 

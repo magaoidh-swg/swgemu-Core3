@@ -213,6 +213,7 @@ WorldObject::WorldObject(uint64 oid) {
 	level = 0;
 	groupID = 0;
 	inviterID = 0;
+	inviteCounter = 0;
 	targetID = 0;
 	weaponID = 0;
 
@@ -244,6 +245,7 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	groupObjectID = 0;
 	groupDirty = false;
 	lastAnnouncedInviter = 0;
+	lastAnnouncedInviteCounter = 0;
 	lastLeaderID = 0;
 	lastGroupMessageMs = 0;
 	selfCorrectionPending = false;
@@ -598,7 +600,7 @@ void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
 	obj.weaponID = pack->parseLong();
 	obj.groupID = pack->parseLong();
 	obj.inviterID = pack->parseLong();
-	pack->parseLong(); // invite counter
+	obj.inviteCounter = pack->parseLong();
 	pack->parseInt(); // guild
 	obj.targetID = pack->parseLong();
 	pack->parseByte(); // mood id
@@ -803,10 +805,11 @@ bool WorldState::applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack) 
 
 	case 0x07: { // group inviter, invite counter
 		uint64 inviter = pack->parseLong();
-		pack->parseLong();
+		uint64 counter = pack->parseLong();
 
-		if (inviter != obj.inviterID) {
+		if (inviter != obj.inviterID || counter != obj.inviteCounter) {
 			obj.inviterID = inviter;
+			obj.inviteCounter = counter;
 			obj.dirty |= WorldObject::DIRTY_INVITER;
 		}
 		return true;
@@ -1178,10 +1181,14 @@ uint64 WorldState::getSelfGroupID() {
 	return self != nullptr ? self->groupID : 0;
 }
 
-uint64 WorldState::getSelfInviterID() {
+uint64 WorldState::getSelfInviterID(uint64* counter) {
 	Locker locker(this);
 
 	WorldObject* self = find(selfID);
+
+	if (counter != nullptr)
+		*counter = self != nullptr ? self->inviteCounter : 0;
+
 	return self != nullptr ? self->inviterID : 0;
 }
 
@@ -1523,7 +1530,7 @@ void WorldState::tick() {
 
 			if (obj.objectID == selfID) {
 				if (obj.dirty & WorldObject::DIRTY_INVITER) {
-					if (obj.inviterID != 0 && obj.inviterID != lastAnnouncedInviter) {
+					if (obj.inviterID != 0 && (obj.inviterID != lastAnnouncedInviter || obj.inviteCounter != lastAnnouncedInviteCounter)) {
 						JSONSerializationType ev;
 						ev["inviterId"] = obj.inviterID;
 
@@ -1533,6 +1540,7 @@ void WorldState::tick() {
 					}
 
 					lastAnnouncedInviter = obj.inviterID;
+					lastAnnouncedInviteCounter = obj.inviteCounter;
 				}
 
 				bool moveDue = obj.moved && movedFar && now - obj.lastMoveEventMs >= (uint64) moveEventMs;

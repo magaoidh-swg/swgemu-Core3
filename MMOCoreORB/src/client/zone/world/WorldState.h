@@ -61,6 +61,7 @@ public:
 	int level;
 	uint64 groupID;
 	uint64 inviterID;
+	uint64 inviteCounter;	// rises with every invite, so a second one from the same player shows
 	uint64 targetID;
 	uint64 weaponID;
 	int ham[9];
@@ -132,6 +133,7 @@ class WorldState : public Mutex, public Logger {
 	std::vector<std::pair<uint64, String>> groupMembers;
 	bool groupDirty;
 	uint64 lastAnnouncedInviter;
+	uint64 lastAnnouncedInviteCounter;
 
 	// Optional leader by name; empty = the group leader
 	String leaderName;
@@ -223,8 +225,11 @@ public:
 	/** Our group (CREO 6 group id), 0 if none. */
 	uint64 getSelfGroupID();
 
-	/** Who invited us to a group (CREO 6), 0 if no invite is pending. */
-	uint64 getSelfInviterID();
+	/**
+	 * Who invited us to a group (CREO 6), 0 if no invite is pending, and the
+	 * invite counter, which changes with every invite.
+	 */
+	uint64 getSelfInviterID(uint64* counter = nullptr);
 
 	/** Leader of our group (first member) and its name, 0 if none. */
 	uint64 getGroupLeader(String& name);
