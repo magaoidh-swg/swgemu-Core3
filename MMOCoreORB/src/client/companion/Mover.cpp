@@ -11,7 +11,11 @@
 
 namespace {
 	const int MIN_UPDATE_MS = 250;		// the server drops updates < 200ms apart
+	const int DEFAULT_UPDATE_MS = 350;
+	const uint32 STAMP_STEP_MAX_MS = 399;		// Transform: (int) (delta * 0.005) stays 1
+	const uint32 PREDICTION_FREE_DELTA_MS = 801;	// Transform::MAX_DELTA: no prediction beyond
 	const uint32 MIN_HOP_MS = 1000;		// wait before changing frame (in/out of a building)
+	const uint32 MAX_HOP_MS = 3000;		// the leader may have stood at the door for a while
 	const float MAX_HOP_LENGTH = 10.f;	// cap on the distance we assume a hop covers
 	const float ARRIVE_EPSILON = 0.05f;	// metres
 	const float CORRECTION_THRESHOLD = 0.5f;	// smaller differences are rounding, not a correction
@@ -21,7 +25,7 @@ namespace {
 Mover::Mover(ClientCore& core) : Logger("Mover") {
 	runSpeed = core.options.get<float>("/movement/runSpeed", 5.376f);
 	speedFactor = core.options.get<float>("/movement/speedFactor", 0.9f);
-	updateMs = core.options.get<int>("/movement/updateMs", MIN_UPDATE_MS);
+	updateMs = core.options.get<int>("/movement/updateMs", DEFAULT_UPDATE_MS);
 
 	if (speedFactor <= 0.f || speedFactor > 1.f)
 		speedFactor = 0.9f;
@@ -38,8 +42,10 @@ Mover::Mover(ClientCore& core) : Logger("Mover") {
 	ackPending = false;
 	clockBaseMs = System::getMiliTime() - 1000;
 	lastSendMs = 0;
+	lastStamp = 0;
 	moving = false;
 	stopShort = 0;
+	stopOnArrival = true;
 	hold = false;
 	travelled = 0;
 	pathStartMs = 0;
@@ -67,6 +73,7 @@ void Mover::addPosition(JSONSerializationType& json, const ObjectPosition& p) {
 void Mover::setPath(const std::deque<Waypoint>& points, float newSpeed, float stopShortBy) {
 	path = points;
 	stopShort = stopShortBy;
+	stopOnArrival = true;
 
 	float max = getMaxSpeed();
 	speed = (newSpeed > 0.f && newSpeed < max) ? newSpeed : max;
@@ -97,8 +104,12 @@ void Mover::trimPath(bool keepLast) {
 		path.push_back(last);
 }
 
+uint32 Mover::hopWaitMs(const Waypoint& point) {
+	return Math::min(Math::max(point.hopMs, MIN_HOP_MS), MAX_HOP_MS);
+}
+
 float Mover::hopLength(const Waypoint& point) const {
-	return Math::min(MAX_HOP_LENGTH, getMaxSpeed() * Math::max(point.hopMs, MIN_HOP_MS) / 1000.f);
+	return Math::min(MAX_HOP_LENGTH, getMaxSpeed() * hopWaitMs(point) / 1000.f);
 }
 
 float Mover::getRemainingLength() const {
@@ -118,11 +129,28 @@ float Mover::getRemainingLength() const {
 }
 
 bool Mover::send(Zone* zone, WorldState* world, uint64 now, float sendSpeed) {
-	uint32 stamp = (uint32) (now - clockBaseMs);
+	// The server relays a moving player's position extrapolated ahead
+	// (Transform::predictPosition, up to 6x the last step) unless the
+	// timestamps of two updates are more than 800ms apart, or the step is
+	// long for the time between them. Updates 350-399ms apart by our clock
+	// are "long" enough, so others see where we really are. Updates come at
+	// least updateMs apart by wall clock; the stamp step is capped at 399ms
+	// in between, which only ever puts our clock behind, never ahead.
+	uint64 elapsed = now - lastSendMs;
+	uint32 stamp;
+
+	if (lastStamp == 0 || !moving || elapsed >= (uint64) PREDICTION_FREE_DELTA_MS)
+		stamp = (uint32) (now - clockBaseMs);
+	else
+		stamp = lastStamp + (uint32) Math::min(elapsed, (uint64) STAMP_STEP_MAX_MS);
+
+	if (stamp <= lastStamp)
+		stamp = lastStamp + STAMP_STEP_MAX_MS;
 
 	if (!zone->sendDataTransform(stamp, ++moveCount, pos.cellID, pos.x, pos.z, pos.y, heading, sendSpeed))
 		return false;
 
+	lastStamp = stamp;
 	lastSendMs = now;
 	moving = sendSpeed > 0.f;
 	++updatesSent;
@@ -242,7 +270,7 @@ Mover::TickResult Mover::tick(ClientCore& core, uint64 now) {
 		if (!next.pos.sameFrame(pos)) {
 			// Into or out of a building: jump to the first point on the other
 			// side once the leader's time for it has passed.
-			if (moved || now - lastSendMs < (uint64) Math::max(next.hopMs, MIN_HOP_MS))
+			if (moved || now - lastSendMs < (uint64) hopWaitMs(next))
 				break;
 
 			pos = next.pos;
@@ -257,12 +285,14 @@ Mover::TickResult Mover::tick(ClientCore& core, uint64 now) {
 		if (d <= budget) {
 			pos = next.pos;
 			budget -= d;
+			travelled += d;
 			path.pop_front();
 		} else {
 			float t = budget / d;
 			pos.x += (next.pos.x - pos.x) * t;
 			pos.y += (next.pos.y - pos.y) * t;
 			pos.z += (next.pos.z - pos.z) * t;
+			travelled += budget;
 			budget = 0;
 		}
 
@@ -285,11 +315,20 @@ Mover::TickResult Mover::tick(ClientCore& core, uint64 now) {
 
 		if (dx * dx + dy * dy > 0.0001f)
 			heading = std::atan2(dx, dy);
-
-		travelled += std::sqrt(dx * dx + dy * dy);
 	}
 
-	result.sent = send(current, world, now, speed);
+	// The last step of a path goes out as the stop (speed 0): the server
+	// relays a standing position as it is, but extrapolates a short moving step.
+	bool arriving = stopOnArrival && (path.empty() || getRemainingLength() - stopShort <= ARRIVE_EPSILON);
+
+	result.sent = send(current, world, now, arriving ? 0.f : speed);
+
+	if (arriving) {
+		result.stopped = result.sent;
+
+		if (stopShort <= 0.f)
+			path.clear();
+	}
 
 	return result;
 }

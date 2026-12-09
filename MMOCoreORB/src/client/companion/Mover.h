@@ -5,10 +5,12 @@
  * DataTransform / DataTransformWithParent updates the real client sends,
  * paced so the server's checks accept them:
  *
- *  - one update every updateMs (default 250, at least 250): the server
+ *  - one update every updateMs (default 350, at least 250): the server
  *    ignores updates less than 200ms apart (Transform::MIN_DELTA);
  *  - timestamps from our own clock, always rising (the server resets its
- *    copy to 0 at zone-in and after a teleport);
+ *    copy to 0 at zone-in and after a teleport), 350-399ms apart while
+ *    moving: with closer updates the server relays an extrapolated position
+ *    (Transform::predictPosition) that overshoots corners by metres;
  *  - the movement counter rises with every update;
  *  - the distance covered never exceeds speed * time, and speed is
  *    runSpeed * speedFactor. checkSpeedHackTests compares the distance from
@@ -31,12 +33,12 @@
  * waypoint in the new cell is reached. Going in or out of a building changes
  * frame (building-relative <-> world); with no building transform the two
  * cannot be joined by a line, so the mover "hops" to the first point of the
- * new frame after waiting as long as the leader took for it (at least 1s).
+ * new frame after waiting as long as the leader took for it (1 to 3s).
  *
  * Options (top-level "movement" object):
  *   "runSpeed": 5.376     m/s, CreatureObject::DEFAULTRUNSPEED
  *   "speedFactor": 0.9    fraction of runSpeed we move at
- *   "updateMs": 250       interval between updates while moving
+ *   "updateMs": 350       interval between updates while moving
  */
 
 #ifndef MOVER_H_
@@ -95,11 +97,13 @@ private:
 	bool ackPending;
 	uint64 clockBaseMs;
 	uint64 lastSendMs;
+	uint32 lastStamp;
 	bool moving;		// the last update said speed > 0
 
 	std::deque<Waypoint> path;
 	float stopShort;	// halt this far (along the path) before its end
 	bool hold;			// keep the path but do not move (e.g. while standing up)
+	bool stopOnArrival;	// the step that reaches the end says speed 0 (a path that keeps growing: no)
 
 	// Statistics for the current path
 	float travelled;
@@ -123,6 +127,15 @@ public:
 
 	void setHold(bool value) {
 		hold = value;
+	}
+
+	/**
+	 * Whether the step that reaches the end of the path is sent as the stop.
+	 * Yes for a fixed path; no for a trail that grows while we walk it, or
+	 * we would flicker between running and standing at every step.
+	 */
+	void setStopOnArrival(bool value) {
+		stopOnArrival = value;
 	}
 
 	/** Drop the path; the next tick sends a stop update if we were moving. */
@@ -179,6 +192,7 @@ public:
 private:
 	bool send(Zone* zone, WorldState* world, uint64 now, float speed);
 	float hopLength(const Waypoint& point) const;
+	static uint32 hopWaitMs(const Waypoint& point);
 };
 
 #endif /* MOVER_H_ */
