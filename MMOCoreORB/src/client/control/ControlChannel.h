@@ -13,7 +13,8 @@
  *   {"cmd":"leaveGroup"}                     /leavegroup, reported as groupLeft "left"
  *   {"cmd":"autoJoin","on":false}            stop (or start) answering invites
  *   {"cmd":"moveTo","x":1,"y":2,"z":0,"cellId":0,"speed":5}   or "points":[{x,y,z?,cellId?},...]
- *   {"cmd":"stop"}                           stop moving
+ *   {"cmd":"follow","target":"leader","distance":3}   walk the target's trail; "on":false stops
+ *   {"cmd":"stop"}                           stop moving (moveTo or follow)
  *
  * Everything that reaches the server (command, say, tell, groupChat,
  * target, leaveGroup) goes through one queue, sent no faster than one per

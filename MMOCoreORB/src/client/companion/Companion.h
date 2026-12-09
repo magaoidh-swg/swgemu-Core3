@@ -3,7 +3,8 @@
  *
  * Henchman behaviour on top of the world model: joins the configured
  * leader's group on invite, reports when it leaves the group, and moves
- * the character (moveTo) through a Mover.
+ * the character through a Mover: to points (moveTo) or along the leader's
+ * trail (follow).
  *
  * Ticked from the stayConnected loop on the session thread. It outlives
  * the Zone (reconnects create a new one), so it keeps no pointers into it
@@ -13,10 +14,15 @@
  *   "autoJoin": true      accept a group invite from the leader ("leader" option
  *                         or setLeader), decline invites from anyone else
  *   "inviteDelayMs": 750  wait this long after an invite before answering
+ *   "followDistance": 3   metres behind the leader, along its trail; give
+ *                         companions different distances so they do not stack
+ *   "followFarDistance": 40  report followState "behind" beyond this trail length
+ *   "followOnJoin": false start following the leader when we join its group
  * and "movement" (see Mover.h).
  *
  * Events: groupInviteHandled, groupJoined, groupLeft, moveStarted, moveDone,
- * positionCorrected (see Companion.cpp).
+ * positionCorrected, followStarted, followState, followStopped (see
+ * Companion.cpp).
  */
 
 #ifndef COMPANION_H_
@@ -36,6 +42,7 @@ public:
 	enum Mode {
 		MODE_IDLE,
 		MODE_MOVETO,
+		MODE_FOLLOW,
 	};
 
 private:
@@ -61,6 +68,23 @@ private:
 	String moveRequestId;
 	ObjectPosition moveDestination;
 	uint64 standRequestedMs;
+
+	// Follow settings
+	float followDistance;
+	float followFarDistance;
+	bool followOnJoin;
+
+	// Follow state
+	bool followLeader;			// follow whoever the leader is, else followTargetID
+	uint64 followTargetID;
+	bool followTargetSeen;
+	ObjectPosition lastTrailPoint;
+	uint64 lastTrailMs;
+	uint64 targetMissingMs;		// when the target disappeared, 0 = present
+	uint64 holdingSinceMs;		// when we last stood still within followDistance
+	String followState;
+	String followStateReason;
+	std::deque<uint64> recentCorrections;
 
 public:
 	Companion(ClientCore& core);
@@ -89,7 +113,16 @@ public:
 	 */
 	bool moveTo(ClientCore& core, const JSONSerializationType& request, const String& requestId, String& error);
 
-	/** Stop moving (moveTo) and say why. */
+	/**
+	 * The follow control request: {"target"?: "leader" (default), a name or
+	 * an object id, "distance"?: metres}. Walks the target's trail: the
+	 * positions the server reported for it, in order, so it goes where the
+	 * target went (doors included) instead of cutting corners, and halts
+	 * "distance" metres behind along that trail.
+	 */
+	bool follow(ClientCore& core, const JSONSerializationType& request, const String& requestId, String& error);
+
+	/** Stop moving (moveTo or follow) and say why. */
 	void stop(ClientCore& core, const String& reason);
 
 	/** The "companion" part of the state event. */
@@ -101,6 +134,11 @@ private:
 
 	void tickMovement(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
 	void finishMove(ClientCore& core, const char* result);
+
+	void startFollow(ClientCore& core, bool leader, uint64 targetID, const String& requestId);
+	void tickFollow(ClientCore& core, WorldState* world, uint64 now);
+	void setFollowState(ClientCore& core, WorldState* world, const char* state, const char* reason, uint64 targetID, const ObjectPosition* targetPos);
+	void stopFollow(ClientCore& core, const char* reason);
 };
 
 #endif /* COMPANION_H_ */

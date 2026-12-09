@@ -168,20 +168,20 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 	}
 
 	// Movement is not a command: it goes out as transforms, paced by the mover
-	if (cmd == "moveTo" || cmd == "stop") {
+	if (cmd == "moveTo" || cmd == "follow" || cmd == "stop") {
 		if (companion == nullptr) {
 			reply(core, requestId, cmd, false, "no companion");
 			return;
 		}
 
-		if (cmd == "stop") {
+		if (cmd == "stop" || (cmd == "follow" && !json.value("on", true))) {
 			companion->stop(core, "stopped");
 			reply(core, requestId, cmd, true);
 			return;
 		}
 
 		String error;
-		bool ok = companion->moveTo(core, json, requestId, error);
+		bool ok = cmd == "follow" ? companion->follow(core, json, requestId, error) : companion->moveTo(core, json, requestId, error);
 		reply(core, requestId, cmd, ok, error);
 		return;
 	}
