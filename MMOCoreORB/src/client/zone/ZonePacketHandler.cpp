@@ -520,6 +520,9 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 	case 0xF1: // DataTransformWithParent
 		handleDataTransform(objectID, pack, true);
 		break;
+	case 0x140: // WeaponRanges
+		handleWeaponRanges(pack);
+		break;
 	default:
 		break;
 	}
@@ -592,6 +595,21 @@ void ZonePacketHandler::handleCommandQueueRemove(Message* pack) {
 	ev["detail"] = detail;
 	ev["cooldown"] = timer;
 	core->emitEvent("commandResult", ev);
+
+	if (ours)
+		zone->getWorld()->noteCommandResult(actionCount, command, requestId, error == 0, error, errorName, detail, timer);
+}
+
+/**
+ * WeaponRanges, as server/zone/packets/object/WeaponRanges.h writes it
+ * after the object controller header: weapon id, ideal range, max range.
+ */
+void ZonePacketHandler::handleWeaponRanges(Message* pack) {
+	uint64 weaponID = pack->parseLong();
+	float ideal = pack->parseFloat();
+	float maxRange = pack->parseFloat();
+
+	zone->getWorld()->onWeaponRanges(weaponID, ideal, maxRange);
 }
 
 void ZonePacketHandler::handleCombatAction(Message* pack) {

@@ -172,6 +172,12 @@ public:
 		return runSpeed * speedFactor;
 	}
 
+	/**
+	 * Base run speed in m/s before speedFactor. Assist sets this from the
+	 * creature's CREO 4 run speed times its speed multiplier.
+	 */
+	void setRunSpeed(float base);
+
 	float getTravelled() const {
 		return travelled;
 	}

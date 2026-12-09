@@ -21,8 +21,8 @@
  * and "movement" (see Mover.h).
  *
  * Events: groupInviteHandled, groupJoined, groupLeft, moveStarted, moveDone,
- * positionCorrected, followStarted, followState, followStopped (see
- * Companion.cpp).
+ * positionCorrected, followStarted, followState, followStopped,
+ * engagementStarted, engagementStopped (see Companion.cpp).
  */
 
 #ifndef COMPANION_H_
@@ -36,6 +36,7 @@
 class ClientCore;
 class Zone;
 class WorldState;
+class ControlChannel;
 
 class Companion : public Logger {
 public:
@@ -51,6 +52,35 @@ private:
 	int inviteDelayMs;
 
 	Zone* lastZone;		// compared only, to notice a new session
+	ControlChannel* control;	// rate-limited command queue, null without --control-stdin
+
+	struct Ability {
+		String name;
+		String args;
+		int minIntervalMs;
+		uint64 nextReadyMs;
+
+		Ability() : minIntervalMs(0), nextReadyMs(0) {
+		}
+	};
+
+	// Assist: fight the leader's target with a rotation
+	bool assistEnabled;
+	float assistRange;		// metres, 0 = the weapon's own range
+	std::vector<Ability> rotation;
+	int rotationCursor;
+	bool engaged;
+	uint64 engageTarget;
+	bool swung;				// we fired at least once this engagement
+	bool holdFire;			// /peace: stay out until the leader leaves combat
+	bool assistDriving;		// this tick owns the mover
+	bool abilityWaiting;	// a rotation ability is in the queue or on the server
+	uint64 abilitySentMs;
+	uint64 nextAbilityMs;
+	bool assistDestinationValid;
+	ObjectPosition assistDestination;
+	uint64 lookAtSentFor;
+	uint64 lookAtSentMs;
 
 	// Group tracking
 	uint64 lastGroupID;
@@ -99,6 +129,20 @@ public:
 		autoJoin = enabled;
 	}
 
+	void setControl(ControlChannel* value) {
+		control = value;
+	}
+
+	/**
+	 * assist control request. {"on":false} stops. Otherwise rotation is
+	 * [{"name","args"?,"minIntervalMs"?}] and range is metres (0 or omitted
+	 * uses the equipped weapon's range).
+	 */
+	bool setAssist(const JSONSerializationType& request, String& error);
+
+	/** /peace: stop the current engagement and do not start another until the leader is out of combat. */
+	void notePeace();
+
 	/**
 	 * The moveTo control request: {"x","y","z"?,"cellId"?} or
 	 * {"points":[{"x","y","z"?,"cellId"?},...]} ("dx","dy" instead of x and y
@@ -131,6 +175,11 @@ public:
 private:
 	void tickGroup(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
 	void handleInvite(ClientCore& core, Zone* zone, WorldState* world, uint64 inviterID, uint64 now);
+	void tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
+	void stopEngagement(ClientCore& core, Zone* zone, const char* reason, bool sendPeace);
+
+	bool sendGameCommand(ClientCore& core, Zone* zone, const String& name, const UnicodeString& arguments, const String& target, const String& requestId, const String& via);
+	float assistStopRange(const WorldState::CombatView& self) const;
 
 	void tickMovement(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
 	void finishMove(ClientCore& core, const char* result);

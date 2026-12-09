@@ -18,6 +18,35 @@ namespace {
 	const uint32 TAG_CREO = 0x4352454F;
 	const uint32 TAG_PLAY = 0x504C4159;
 	const uint32 TAG_GRUP = 0x47525550;
+	const uint32 TAG_TANO = 0x54414E4F;
+	const uint32 TAG_WEAO = 0x5745414F;
+
+	// SceneCreateObjectByCrc carries the client template crc (shared_*.iff).
+	// The server path is hashed too, in case a build sends that instead.
+	constexpr uint32 CRC_INVENTORY = String::hashCode("object/tangible/inventory/shared_character_inventory.iff");
+	constexpr uint32 CRC_INVENTORY_SERVER = String::hashCode("object/tangible/inventory/character_inventory.iff");
+	constexpr uint32 CRC_DATAPAD = String::hashCode("object/tangible/datapad/shared_character_datapad.iff");
+	constexpr uint32 CRC_DATAPAD_SERVER = String::hashCode("object/tangible/datapad/character_datapad.iff");
+	constexpr uint32 CRC_BANK = String::hashCode("object/tangible/bank/shared_character_bank.iff");
+	constexpr uint32 CRC_BANK_SERVER = String::hashCode("object/tangible/bank/character_bank.iff");
+	constexpr uint32 CRC_MISSION = String::hashCode("object/tangible/mission_bag/shared_mission_bag.iff");
+	constexpr uint32 CRC_MISSION_SERVER = String::hashCode("object/tangible/mission_bag/mission_bag.iff");
+
+	bool textHas(const String& blob, const char* needle) {
+		return blob.toLowerCase().indexOf(String(needle)) != -1;
+	}
+
+	bool looksLikeInstrument(const WorldObject& obj) {
+		String blob = obj.stf + " " + obj.name + " " + obj.templatePath;
+		const char* names[] = {"instrument", "slitherhorn", "fanfar", "kloohorn", "mandoviol", "nalargon", "bandfill", "traz", "omni_box", "fizz", "flute", nullptr};
+
+		for (int i = 0; names[i] != nullptr; ++i) {
+			if (textHas(blob, names[i]))
+				return true;
+		}
+
+		return false;
+	}
 
 	const uint32 FACTION_IMPERIAL = 0xDB4ACC54;
 	const uint32 FACTION_REBEL = 0x16148850;
@@ -223,6 +252,23 @@ WorldObject::WorldObject(uint64 oid) {
 		wounds[i] = 0;
 	}
 
+	hasContainment = false;
+	containment = 0;
+	hasWeaponRange = false;
+	idealRange = 0;
+	maxRange = 0;
+
+	hasPerformance = false;
+	performanceType = 0;
+	listenToID = 0;
+	hasCreo4 = false;
+	accelerationBase = 1.f;
+	accelerationMod = 1.f;
+	speedMultiplierBase = 1.f;
+	speedMultiplierMod = 1.f;
+	runSpeed = 0;
+	walkSpeed = 0;
+
 	hasPvp = false;
 	pvpStatus = 0;
 	faction = 0;
@@ -250,6 +296,7 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	lastGroupMessageMs = 0;
 	selfCorrectionPending = false;
 	sceneCount = 0;
+	inventoryDirty = false;
 
 	eventsEnabled = true;
 	moveEventMs = 500;
@@ -346,6 +393,9 @@ void WorldState::onDestroy(uint64 oid) {
 	if (it->second.announced && it->second.isCreature())
 		removedCreatures.emplace_back(oid, it->second.name);
 
+	if (isBelongingLocked(it->second))
+		inventoryDirty = true;
+
 	if (oid == groupObjectID) {
 		groupObjectID = 0;
 		groupMembers.clear();
@@ -359,10 +409,16 @@ void WorldState::onContainment(uint64 oid, uint64 parentOid, int type) {
 	Locker locker(this);
 
 	WorldObject& obj = getOrCreate(oid);
+	uint64 oldParent = obj.parentID;
 
-	if (obj.parentID != parentOid) {
+	if (obj.parentID != parentOid || !obj.hasContainment || obj.containment != type) {
 		obj.parentID = parentOid;
+		obj.containment = type;
+		obj.hasContainment = true;
 		obj.dirty |= WorldObject::DIRTY_PARENT;
+
+		if (selfID != 0 && (oldParent == selfID || parentOid == selfID || chainTouchesSelf(oldParent) || chainTouchesSelf(parentOid)))
+			inventoryDirty = true;
 	}
 
 	// A player object (PLAY) inside a creature makes that creature a player
@@ -521,16 +577,22 @@ void WorldState::onBaseline(uint64 oid, uint32 typeTag, uint8 number, Message* p
 		return;
 	}
 
-	if (typeTag != TAG_CREO)
+	if (typeTag != TAG_CREO) {
+		if (number == 3 && (typeTag == TAG_TANO || typeTag == TAG_WEAO))
+			parseTangibleName(obj, pack);
+
 		return;
+	}
 
 	if (number == 3)
 		parseCreo3(obj, pack);
+	else if (number == 4)
+		parseCreo4(obj, pack);
 	else if (number == 6)
 		parseCreo6(obj, pack);
 }
 
-void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
+void WorldState::parseTangibleName(WorldObject& obj, Message* pack) {
 	pack->parseFloat(); // complexity
 
 	String file, key;
@@ -540,6 +602,33 @@ void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
 
 	UnicodeString customName;
 	pack->parseUnicode(customName);
+
+	String stf;
+
+	if (!file.isEmpty() || !key.isEmpty())
+		stf = file + ":" + key;
+
+	String name = customName.isEmpty() ? (stf.isEmpty() ? String("") : "@" + stf) : stripColorCodes(customName.toString());
+
+	if (name != obj.name)
+		obj.dirty |= WorldObject::DIRTY_NAME;
+
+	obj.name = name;
+	obj.stf = stf;
+
+	if (obj.templatePath.isEmpty()) {
+		const char* known = containerTemplate(obj.crc);
+
+		if (known != nullptr)
+			obj.templatePath = known;
+	}
+
+	if (isBelongingLocked(obj))
+		inventoryDirty = true;
+}
+
+void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
+	parseTangibleName(obj, pack);
 
 	pack->parseInt(); // volume
 
@@ -569,17 +658,59 @@ void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
 
 	parseIntList(pack, obj.wounds, 9);
 
-	String name = customName.isEmpty() ? "@" + file + ":" + key : stripColorCodes(customName.toString());
-
-	if (name != obj.name)
-		obj.dirty |= WorldObject::DIRTY_NAME;
-
-	obj.name = name;
 	obj.hasCreo3 = true;
 	obj.dirty |= WorldObject::DIRTY_POSTURE | WorldObject::DIRTY_STATES | WorldObject::DIRTY_HAM;
 
 	if (hadCreo3)
 		noteDeathTransition(obj, oldPosture);
+}
+
+void WorldState::parseCreo4(WorldObject& obj, Message* pack) {
+	obj.accelerationBase = pack->parseFloat();
+	obj.accelerationMod = pack->parseFloat();
+
+	int encumbrances[3];
+	parseIntList(pack, encumbrances, 3);
+
+	// SkillModList baseline: count, update counter, then (add-byte, name, mod, bonus)
+	uint32 mods = pack->parseInt();
+	pack->parseInt();
+
+	if (mods > 400)
+		return;
+
+	for (uint32 i = 0; i < mods; ++i) {
+		pack->parseByte();
+
+		String modName;
+		pack->parseAscii(modName);
+		pack->parseInt();
+		pack->parseInt();
+	}
+
+	obj.speedMultiplierBase = pack->parseFloat();
+	obj.speedMultiplierMod = pack->parseFloat();
+	obj.listenToID = pack->parseLong();
+	obj.runSpeed = pack->parseFloat();
+	pack->parseFloat(); // slope angle
+	pack->parseFloat(); // slope percent
+	pack->parseFloat(); // turn scale
+	obj.walkSpeed = pack->parseFloat();
+	pack->parseFloat(); // water
+
+	uint32 missions = pack->parseInt();
+	pack->parseInt();
+
+	if (missions > 100)
+		return;
+
+	for (uint32 i = 0; i < missions; ++i) {
+		pack->parseLong();
+		pack->parseLong();
+	}
+
+	obj.hasCreo4 = true;
+	obj.dirty |= WorldObject::DIRTY_SPEED | WorldObject::DIRTY_PERFORMANCE;
 }
 
 void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
@@ -593,10 +724,11 @@ void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
 
 	obj.level = pack->parseShort();
 
-	String skip;
-	pack->parseAscii(skip); // performance animation
-	pack->parseAscii(skip); // mood
+	String animation, mood;
+	pack->parseAscii(animation);
+	pack->parseAscii(mood);
 
+	obj.performanceAnimation = animation;
 	obj.weaponID = pack->parseLong();
 	obj.groupID = pack->parseLong();
 	obj.inviterID = pack->parseLong();
@@ -605,7 +737,7 @@ void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
 	obj.targetID = pack->parseLong();
 	pack->parseByte(); // mood id
 	pack->parseInt(); // performance start time
-	pack->parseInt(); // performance type
+	obj.performanceType = pack->parseSignedInt();
 
 	parseIntList(pack, obj.ham, 9);
 	parseIntList(pack, obj.maxHam, 9);
@@ -613,7 +745,8 @@ void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
 	// Equipment, alternate appearance and frozen follow; not needed.
 
 	obj.hasCreo6 = true;
-	obj.dirty |= WorldObject::DIRTY_HAM | WorldObject::DIRTY_GROUP | WorldObject::DIRTY_TARGET | WorldObject::DIRTY_LEVEL | WorldObject::DIRTY_DEFENDERS | WorldObject::DIRTY_INVITER;
+	obj.hasPerformance = true;
+	obj.dirty |= WorldObject::DIRTY_HAM | WorldObject::DIRTY_GROUP | WorldObject::DIRTY_TARGET | WorldObject::DIRTY_LEVEL | WorldObject::DIRTY_DEFENDERS | WorldObject::DIRTY_INVITER | WorldObject::DIRTY_PERFORMANCE | WorldObject::DIRTY_WEAPON;
 }
 
 void WorldState::parseGroup6(uint64 oid, Message* pack) {
@@ -646,7 +779,7 @@ void WorldState::onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack
 	if (typeTag == TAG_GRUP && (number != 6 || oid != groupObjectID))
 		return;
 
-	if (typeTag == TAG_CREO && number != 3 && number != 6)
+	if (typeTag == TAG_CREO && number != 3 && number != 4 && number != 6)
 		return;
 
 	uint16 updates = pack->parseShort();
@@ -668,6 +801,8 @@ void WorldState::onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack
 			ok = applyGroup6Delta(index, pack);
 		else if (number == 3)
 			ok = applyCreo3Delta(*obj, index, pack);
+		else if (number == 4)
+			ok = applyCreo4Delta(*obj, index, pack);
 		else
 			ok = applyCreo6Delta(*obj, index, pack);
 
@@ -760,6 +895,62 @@ bool WorldState::applyCreo3Delta(WorldObject& obj, uint16 index, Message* pack) 
 	}
 }
 
+bool WorldState::applyCreo4Delta(WorldObject& obj, uint16 index, Message* pack) {
+	switch (index) {
+	case 0x00:
+		obj.accelerationBase = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x01:
+		obj.accelerationMod = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x04:
+		obj.speedMultiplierBase = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x05:
+		obj.speedMultiplierMod = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x06: {
+		uint64 listen = pack->parseLong();
+
+		if (listen != obj.listenToID) {
+			obj.listenToID = listen;
+			obj.hasCreo4 = true;
+			obj.dirty |= WorldObject::DIRTY_PERFORMANCE;
+		}
+		return true;
+	}
+	case 0x07:
+		obj.runSpeed = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x08: // slope angle
+	case 0x09: // slope percent
+	case 0x0A: // turn scale
+		pack->parseFloat();
+		return true;
+	case 0x0B:
+		obj.walkSpeed = pack->parseFloat();
+		obj.hasCreo4 = true;
+		obj.dirty |= WorldObject::DIRTY_SPEED;
+		return true;
+	case 0x0C: // water
+		pack->parseFloat();
+		return true;
+	default:
+		// Encumbrances, skill mods and the mission list are their own packets.
+		return false;
+	}
+}
+
 bool WorldState::applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack) {
 	switch (index) {
 	case 0x01: // defenders
@@ -776,16 +967,33 @@ bool WorldState::applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack) 
 		return true;
 	}
 
-	case 0x03: // performance animation
+	case 0x03: { // performance animation
+		String animation;
+		pack->parseAscii(animation);
+
+		if (animation != obj.performanceAnimation) {
+			obj.performanceAnimation = animation;
+			obj.hasPerformance = true;
+			obj.dirty |= WorldObject::DIRTY_PERFORMANCE;
+		}
+		return true;
+	}
+
 	case 0x04: { // mood
 		String skip;
 		pack->parseAscii(skip);
 		return true;
 	}
 
-	case 0x05: // weapon
-		obj.weaponID = pack->parseLong();
+	case 0x05: { // weapon
+		uint64 weapon = pack->parseLong();
+
+		if (weapon != obj.weaponID) {
+			obj.weaponID = weapon;
+			obj.dirty |= WorldObject::DIRTY_WEAPON;
+		}
 		return true;
+	}
 
 	case 0x06: { // group
 		uint64 group = pack->parseLong();
@@ -817,9 +1025,19 @@ bool WorldState::applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack) 
 
 	case 0x08: // guild
 	case 0x0B: // performance start time
-	case 0x0C: // performance type
 		pack->parseInt();
 		return true;
+
+	case 0x0C: { // performance index
+		int type = pack->parseSignedInt();
+
+		if (type != obj.performanceType) {
+			obj.performanceType = type;
+			obj.hasPerformance = true;
+			obj.dirty |= WorldObject::DIRTY_PERFORMANCE;
+		}
+		return true;
+	}
 
 	case 0x09: { // look-at target
 		uint64 target = pack->parseLong();
@@ -1292,6 +1510,427 @@ bool WorldState::takeSelfCorrection(ObjectPosition& pos) {
 	return true;
 }
 
+void WorldState::onWeaponRanges(uint64 weaponOid, float ideal, float maxRange) {
+	Locker locker(this);
+
+	WorldObject& weapon = getOrCreate(weaponOid);
+	weapon.idealRange = ideal;
+	weapon.maxRange = maxRange;
+	weapon.hasWeaponRange = true;
+
+	if (isBelongingLocked(weapon))
+		inventoryDirty = true;
+
+	if (WorldObject* self = find(selfID)) {
+		if (self->weaponID == weaponOid)
+			self->dirty |= WorldObject::DIRTY_WEAPON;
+	}
+}
+
+void WorldState::noteCommandResult(uint32 actionCount, const String& command, const String& requestId, bool ok, int error, const String& errorName, int detail, float cooldown) {
+	Locker locker(this);
+
+	CommandNote note;
+	note.actionCount = actionCount;
+	note.command = command;
+	note.requestId = requestId;
+	note.ok = ok;
+	note.error = error;
+	note.errorName = errorName;
+	note.detail = detail;
+	note.cooldown = cooldown;
+
+	commandNotes.push_back(note);
+
+	while (commandNotes.size() > 32)
+		commandNotes.pop_front();
+
+	bool ability = requestId == "assist" || requestId == "attack";
+
+	if (!ability) {
+		for (auto it = abilityResultIds.begin(); it != abilityResultIds.end(); ++it) {
+			if (*it == requestId) {
+				ability = true;
+				abilityResultIds.erase(it);
+				break;
+			}
+		}
+	}
+
+	if (ability) {
+		JSONSerializationType ev;
+		ev["name"] = command.toCharArray();
+		ev["actionCount"] = actionCount;
+		ev["ok"] = ok;
+		ev["error"] = error;
+		ev["errorName"] = errorName.toCharArray();
+		ev["detail"] = detail;
+		ev["cooldown"] = cooldown;
+		if (!requestId.isEmpty())
+			ev["id"] = requestId.toCharArray();
+		queueEvent("abilityResult", ev);
+	}
+}
+
+void WorldState::expectAbilityResult(const String& requestId) {
+	Locker locker(this);
+
+	if (requestId.isEmpty() || requestId == "assist" || requestId == "attack")
+		return;
+
+	abilityResultIds.push_back(requestId);
+
+	while (abilityResultIds.size() > 32)
+		abilityResultIds.erase(abilityResultIds.begin());
+}
+
+void WorldState::takeCommandNotes(std::vector<CommandNote>& out) {
+	Locker locker(this);
+
+	out.clear();
+	out.insert(out.end(), commandNotes.begin(), commandNotes.end());
+	commandNotes.clear();
+}
+
+bool WorldState::chainTouchesSelf(uint64 parent) const {
+	for (int depth = 0; depth < 6 && parent != 0; ++depth) {
+		if (parent == selfID)
+			return true;
+
+		auto it = objects.find(parent);
+
+		if (it == objects.end())
+			return false;
+
+		parent = it->second.parentID;
+	}
+
+	return false;
+}
+
+bool WorldState::isBelongingLocked(const WorldObject& obj) const {
+	if (selfID == 0 || obj.objectID == selfID || obj.isCreature() || obj.typeTag == TAG_PLAY || !obj.hasContainment)
+		return false;
+
+	return chainTouchesSelf(obj.parentID);
+}
+
+const char* WorldState::containerTemplate(uint32 crc) const {
+	if (crc == CRC_INVENTORY || crc == CRC_INVENTORY_SERVER)
+		return "object/tangible/inventory/character_inventory.iff";
+
+	if (crc == CRC_DATAPAD || crc == CRC_DATAPAD_SERVER)
+		return "object/tangible/datapad/character_datapad.iff";
+
+	if (crc == CRC_BANK || crc == CRC_BANK_SERVER)
+		return "object/tangible/bank/character_bank.iff";
+
+	if (crc == CRC_MISSION || crc == CRC_MISSION_SERVER)
+		return "object/tangible/mission_bag/mission_bag.iff";
+
+	return nullptr;
+}
+
+bool WorldState::resolveItem(const String& spec, uint64& oid, String& error) {
+	Locker locker(this);
+
+	String value = spec.trim();
+
+	if (value.isEmpty()) {
+		error = "item is empty";
+		return false;
+	}
+
+	bool numeric = true;
+
+	for (int i = 0; i < value.length(); ++i) {
+		if (!Character::isDigit(value.charAt(i))) {
+			numeric = false;
+			break;
+		}
+	}
+
+	if (numeric) {
+		oid = UnsignedLong::valueOf(value);
+		WorldObject* obj = find(oid);
+
+		if (obj == nullptr || !isBelongingLocked(*obj)) {
+			error = "unknown item: " + value;
+			return false;
+		}
+
+		return true;
+	}
+
+	String needle = value.toLowerCase();
+	uint64 found = 0;
+	int matches = 0;
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!isBelongingLocked(obj))
+			continue;
+
+		String blob = obj.name + " " + obj.stf + " " + obj.templatePath;
+
+		if (blob.toLowerCase().indexOf(needle) != -1) {
+			found = obj.objectID;
+			++matches;
+		}
+	}
+
+	if (matches == 1) {
+		oid = found;
+		return true;
+	}
+
+	error = matches == 0 ? "unknown item: " + value : "ambiguous item: " + value;
+	return false;
+}
+
+uint64 WorldState::getInventoryID() {
+	Locker locker(this);
+
+	uint64 busiest = 0;
+	int busiestChildren = 0;
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!isBelongingLocked(obj))
+			continue;
+
+		const char* path = containerTemplate(obj.crc);
+
+		if (path != nullptr && String(path).indexOf("character_inventory") != -1)
+			return obj.objectID;
+
+		if (obj.parentID != selfID || !obj.hasContainment || obj.containment < 4)
+			continue;
+
+		int children = 0;
+
+		for (auto& child : objects) {
+			if (child.second.parentID == obj.objectID && child.second.hasContainment && child.second.containment == -1)
+				++children;
+		}
+
+		if (children > busiestChildren) {
+			busiestChildren = children;
+			busiest = obj.objectID;
+		}
+	}
+
+	return busiest;
+}
+
+String WorldState::equipCommandFor(uint64 oid, const String& kindOverride, String& error) {
+	Locker locker(this);
+
+	WorldObject* obj = find(oid);
+
+	if (obj == nullptr || !isBelongingLocked(*obj)) {
+		error = "unknown item";
+		return "";
+	}
+
+	if (containerTemplate(obj->crc) != nullptr) {
+		error = "that object is a container";
+		return "";
+	}
+
+	String kind = kindOverride.trim().toLowerCase();
+
+	if (kind == "weapon")
+		return "transferitemweapon";
+
+	if (kind == "armor")
+		return "transferitemarmor";
+
+	if (kind == "misc")
+		return "transferitemmisc";
+
+	if (!kind.isEmpty()) {
+		error = "kind must be weapon, armor or misc";
+		return "";
+	}
+
+	if (obj->typeTag == TAG_WEAO || looksLikeInstrument(*obj))
+		return "transferitemweapon";
+
+	return "transferitemarmor";
+}
+
+bool WorldState::getCombatView(uint64 oid, CombatView& view) {
+	Locker locker(this);
+
+	view = CombatView();
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+
+	if (obj == nullptr || !obj->isCreature())
+		return false;
+
+	view.present = true;
+	view.player = obj->isPlayer;
+	view.inCombat = (obj->states & STATE_COMBAT) != 0;
+	view.alive = obj->isAlive();
+	view.posture = obj->posture;
+	view.targetID = obj->targetID;
+	view.weaponID = obj->weaponID;
+	fillWeaponRangeLocked(*obj, view.weaponIdealRange, view.weaponMaxRange);
+
+	if (obj->hasCreo4 && obj->runSpeed > 0.f)
+		view.effectiveRunSpeed = obj->runSpeed * obj->speedMultiplierMod;
+
+	return true;
+}
+
+void WorldState::fillWeaponRangeLocked(const WorldObject& creature, float& ideal, float& maxRange) const {
+	ideal = 0;
+	maxRange = 0;
+
+	if (creature.weaponID == 0)
+		return;
+
+	auto it = objects.find(creature.weaponID);
+
+	if (it == objects.end() || !it->second.hasWeaponRange)
+		return;
+
+	ideal = it->second.idealRange;
+	maxRange = it->second.maxRange;
+}
+
+JSONSerializationType WorldState::performanceJSON(const WorldObject& obj) const {
+	JSONSerializationType json;
+	bool performing = obj.performanceType != 0 || !obj.performanceAnimation.isEmpty();
+	const char* kind = "none";
+
+	if (performing) {
+		String animation = obj.performanceAnimation.toLowerCase();
+
+		if (animation.indexOf("dance_") == 0)
+			kind = "dance";
+		else if (animation.indexOf("music_") == 0)
+			kind = "music";
+		else
+			kind = "unknown";
+	}
+
+	json["performing"] = performing;
+	json["kind"] = kind;
+	json["index"] = obj.performanceType;
+	json["animation"] = obj.performanceAnimation.toCharArray();
+	json["listenToId"] = obj.listenToID;
+	return json;
+}
+
+JSONSerializationType WorldState::movementJSON(const WorldObject& obj) const {
+	JSONSerializationType json;
+	float effective = obj.runSpeed * obj.speedMultiplierMod;
+
+	if (effective < 0.f)
+		effective = 0.f;
+
+	json["runSpeed"] = obj.runSpeed;
+	json["walkSpeed"] = obj.walkSpeed;
+	json["speedMultiplier"] = obj.speedMultiplierMod;
+	json["speedMultiplierBase"] = obj.speedMultiplierBase;
+	json["accelerationMultiplier"] = obj.accelerationBase;
+	json["accelerationMultiplierMod"] = obj.accelerationMod;
+	json["effectiveRunSpeed"] = effective;
+	return json;
+}
+
+JSONSerializationType WorldState::listenersJSON() const {
+	JSONSerializationType array = JSONSerializationType::array();
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!obj.isCreature() || obj.objectID == selfID || obj.listenToID != selfID)
+			continue;
+
+		JSONSerializationType listener;
+		listener["id"] = obj.objectID;
+		listener["name"] = obj.name.toCharArray();
+		array.push_back(listener);
+	}
+
+	return array;
+}
+
+String WorldState::performanceKeyLocked(const WorldObject& obj) const {
+	StringBuffer buf;
+	buf << obj.performanceType << "|" << obj.performanceAnimation << "|" << obj.listenToID;
+
+	for (auto& entry : objects) {
+		const WorldObject& other = entry.second;
+
+		if (other.isCreature() && other.objectID != selfID && other.listenToID == selfID)
+			buf << "|" << other.objectID;
+	}
+
+	return buf.toString();
+}
+
+JSONSerializationType WorldState::itemJSON(const WorldObject& obj) const {
+	bool container = containerTemplate(obj.crc) != nullptr;
+
+	if (!container && obj.parentID == selfID && obj.hasContainment && obj.containment >= 4) {
+		for (auto& entry : objects) {
+			const WorldObject& child = entry.second;
+
+			if (child.parentID == obj.objectID && child.hasContainment && child.containment == -1) {
+				container = true;
+				break;
+			}
+		}
+	}
+
+	bool equipped = obj.parentID == selfID && obj.hasContainment && obj.containment >= 4 && !container;
+	const char* kind = "tangible";
+
+	if (container)
+		kind = "container";
+	else if (obj.typeTag == TAG_WEAO || looksLikeInstrument(obj))
+		kind = "weapon";
+	else if (textHas(obj.stf + " " + obj.name, "armor"))
+		kind = "armor";
+
+	JSONSerializationType json;
+	json["id"] = obj.objectID;
+	json["crc"] = obj.crc;
+	json["template"] = obj.templatePath.toCharArray();
+	json["name"] = obj.name.toCharArray();
+	json["stf"] = obj.stf.toCharArray();
+	json["containerId"] = obj.parentID;
+	json["containment"] = obj.containment;
+	json["equipped"] = equipped;
+	json["kind"] = kind;
+
+	if (obj.hasWeaponRange) {
+		json["idealRange"] = obj.idealRange;
+		json["maxRange"] = obj.maxRange;
+	}
+
+	return json;
+}
+
+JSONSerializationType WorldState::itemsJSON() const {
+	JSONSerializationType array = JSONSerializationType::array();
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (isBelongingLocked(obj))
+			array.push_back(itemJSON(obj));
+	}
+
+	return array;
+}
+
 // ===== JSON =====
 
 const char* WorldState::getPostureName(uint8 posture) {
@@ -1370,7 +2009,17 @@ JSONSerializationType WorldState::objectJSON(const WorldObject& obj, bool full) 
 	if (dirty & WorldObject::DIRTY_HAM) {
 		json["ham"] = intArray(obj.ham, 9);
 		json["maxHam"] = intArray(obj.maxHam, 9);
+		json["wounds"] = intArray(obj.wounds, 9);
 	}
+
+	if ((dirty & WorldObject::DIRTY_WEAPON) || full)
+		json["weaponId"] = obj.weaponID;
+
+	if (((dirty & WorldObject::DIRTY_PERFORMANCE) || full) && (obj.hasPerformance || obj.hasCreo4))
+		json["performance"] = performanceJSON(obj);
+
+	if (((dirty & WorldObject::DIRTY_SPEED) || full) && obj.hasCreo4)
+		json["movement"] = movementJSON(obj);
 
 	if (dirty & WorldObject::DIRTY_LEVEL)
 		json["level"] = obj.level;
@@ -1399,6 +2048,7 @@ JSONSerializationType WorldState::selfJSON(const WorldObject& obj) {
 	JSONSerializationType json = objectJSON(obj, true);
 	json["planet"] = planet.toCharArray();
 	json["wounds"] = intArray(obj.wounds, 9);
+	json["listeners"] = listenersJSON();
 	return json;
 }
 
@@ -1412,6 +2062,23 @@ JSONSerializationType WorldState::groupJSON() {
 		JSONSerializationType m;
 		m["id"] = member.first;
 		m["name"] = member.second.toCharArray();
+
+		WorldObject* body = find(member.first);
+
+		if (body != nullptr && body->hasCreo3) {
+			m["inRange"] = true;
+			m["posture"] = getPostureName(body->posture);
+			m["alive"] = body->isAlive();
+			m["inCombat"] = (body->states & STATE_COMBAT) != 0;
+			m["ham"] = intArray(body->ham, 9);
+			m["maxHam"] = intArray(body->maxHam, 9);
+			m["wounds"] = intArray(body->wounds, 9);
+			m["targetId"] = body->targetID;
+			m["defenders"] = body->defenders;
+		} else {
+			m["inRange"] = false;
+		}
+
 		members.push_back(m);
 	}
 
@@ -1459,6 +2126,7 @@ JSONSerializationType WorldState::snapshot() {
 	}
 
 	json["nearby"] = nearby;
+	json["inventory"] = itemsJSON();
 
 	return json;
 }
@@ -1482,6 +2150,28 @@ void WorldState::tick() {
 
 		uint64 now = System::getMiliTime();
 		uint64 leaderID = getLeaderIDLocked();
+
+		if (inventoryDirty && selfID != 0) {
+			inventoryDirty = false;
+
+			JSONSerializationType ev;
+			ev["items"] = itemsJSON();
+			out.emplace_back("inventory", ev);
+		}
+
+		if (WorldObject* self = find(selfID)) {
+			if (self->hasCreo6 || self->hasPerformance) {
+				String key = performanceKeyLocked(*self);
+
+				if (key != lastPerformanceKey) {
+					lastPerformanceKey = key;
+
+					JSONSerializationType ev = performanceJSON(*self);
+					ev["listeners"] = listenersJSON();
+					out.emplace_back("performance", ev);
+				}
+			}
+		}
 
 		if (leaderID != lastLeaderID) {
 			lastLeaderID = leaderID;

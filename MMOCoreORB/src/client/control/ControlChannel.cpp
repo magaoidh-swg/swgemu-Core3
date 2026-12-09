@@ -186,6 +186,188 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		return;
 	}
 
+	if (cmd == "assist") {
+		if (companion == nullptr) {
+			reply(core, requestId, cmd, false, "no companion");
+			return;
+		}
+
+		String error;
+		bool ok = companion->setAssist(json, error);
+		reply(core, requestId, cmd, ok, error);
+		return;
+	}
+
+	if (cmd == "peace" || cmd == "attack") {
+		if (world == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		if (cmd == "peace") {
+			if (companion != nullptr)
+				companion->notePeace();
+
+			if ((int) queue.size() >= maxQueue) {
+				reply(core, requestId, cmd, false, "queue full");
+				return;
+			}
+
+			Outgoing out;
+			out.cmd = "command";
+			out.via = "peace";
+			out.name = "peace";
+			out.requestId = requestId;
+			queue.push_back(out);
+
+			JSONSerializationType extra;
+			extra["queued"] = (int) queue.size();
+			reply(core, requestId, cmd, true, "", extra);
+			return;
+		}
+
+		String spec = jsonString(json, "target");
+
+		if (spec.isEmpty()) {
+			reply(core, requestId, cmd, false, "attack needs a target");
+			return;
+		}
+
+		uint64 targetID = 0;
+
+		if (!world->resolveTarget(spec, targetID) || targetID == 0) {
+			reply(core, requestId, cmd, false, "unknown target: " + spec);
+			return;
+		}
+
+		WorldState::CombatView view;
+
+		if (world->getCombatView(targetID, view)) {
+			if (view.player) {
+				reply(core, requestId, cmd, false, "refusing to attack a player");
+				return;
+			}
+
+			if (!view.alive) {
+				reply(core, requestId, cmd, false, "target is not alive");
+				return;
+			}
+		}
+
+		String name = jsonString(json, "name").trim().toLowerCase();
+
+		if (name.isEmpty())
+			name = "attack";
+
+		if (name.indexOf(' ') != -1) {
+			reply(core, requestId, cmd, false, "name must be a single command name");
+			return;
+		}
+
+		if ((int) queue.size() + 2 > maxQueue) {
+			reply(core, requestId, cmd, false, "queue full");
+			return;
+		}
+
+		String resultId = requestId.isEmpty() ? String("attack") : requestId;
+		world->expectAbilityResult(resultId);
+
+		Outgoing look;
+		look.cmd = "target";
+		look.via = "attack";
+		look.target = String::valueOf(targetID);
+		look.requestId = resultId;
+		queue.push_back(look);
+
+		Outgoing blow;
+		blow.cmd = "command";
+		blow.via = "attack";
+		blow.name = name;
+		blow.text = fromUtf8(json.value("args", std::string()));
+		blow.target = String::valueOf(targetID);
+		blow.requestId = resultId;
+		queue.push_back(blow);
+
+		JSONSerializationType extra;
+		extra["queued"] = (int) queue.size();
+		extra["name"] = name.toCharArray();
+		extra["targetId"] = targetID;
+		reply(core, requestId, cmd, true, "", extra);
+		return;
+	}
+
+	if (cmd == "equip" || cmd == "unequip") {
+		if (world == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		String spec = jsonString(json, "item");
+
+		if (spec.isEmpty())
+			spec = jsonString(json, "target");
+
+		uint64 itemID = 0;
+		String error;
+
+		if (!world->resolveItem(spec, itemID, error)) {
+			reply(core, requestId, cmd, false, error);
+			return;
+		}
+
+		// Containers (inventory, datapad, bank) are not equipment.
+		String wire = world->equipCommandFor(itemID, jsonString(json, "kind"), error);
+
+		if (wire.isEmpty()) {
+			reply(core, requestId, cmd, false, error);
+			return;
+		}
+
+		String arguments;
+
+		if (cmd == "equip") {
+			// The real client slots the item onto the creature with transfer type 4.
+			// Weapons and instruments use transferitemweapon, wearables transferitemarmor.
+			StringBuffer buf;
+			buf << world->getSelfID() << " 4 0.0 0.0 0.0";
+			arguments = buf.toString();
+		} else {
+			uint64 inventoryID = world->getInventoryID();
+
+			if (inventoryID == 0) {
+				reply(core, requestId, cmd, false, "inventory not known yet");
+				return;
+			}
+
+			// Unequip is transferitemmisc into the inventory, containment -1.
+			wire = "transferitemmisc";
+			StringBuffer buf;
+			buf << inventoryID << " -1 0.0 0.0 0.0";
+			arguments = buf.toString();
+		}
+
+		if ((int) queue.size() >= maxQueue) {
+			reply(core, requestId, cmd, false, "queue full");
+			return;
+		}
+
+		Outgoing out;
+		out.cmd = "command";
+		out.via = cmd;
+		out.name = wire;
+		out.text = fromUtf8(std::string(arguments.toCharArray()));
+		out.target = String::valueOf(itemID);
+		out.requestId = requestId;
+		queue.push_back(out);
+
+		JSONSerializationType extra;
+		extra["queued"] = (int) queue.size();
+		extra["name"] = wire.toCharArray();
+		extra["itemId"] = itemID;
+		reply(core, requestId, cmd, true, "", extra);
+		return;
+	}
+
 	Outgoing out;
 	out.cmd = cmd;
 	out.requestId = requestId;
@@ -246,6 +428,34 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 	reply(core, requestId, cmd, true, "", extra);
 }
 
+bool ControlChannel::enqueueCommand(const String& name, const UnicodeString& arguments, const String& target, const String& requestId, const String& via) {
+	if ((int) queue.size() >= maxQueue)
+		return false;
+
+	Outgoing out;
+	out.cmd = "command";
+	out.via = via;
+	out.name = name;
+	out.text = arguments;
+	out.target = target;
+	out.requestId = requestId;
+	queue.push_back(out);
+	return true;
+}
+
+bool ControlChannel::enqueueTarget(uint64 targetId, const String& requestId, const String& via) {
+	if ((int) queue.size() >= maxQueue)
+		return false;
+
+	Outgoing out;
+	out.cmd = "target";
+	out.via = via;
+	out.target = String::valueOf(targetId);
+	out.requestId = requestId;
+	queue.push_back(out);
+	return true;
+}
+
 void ControlChannel::sendNext(ClientCore& core) {
 	if (queue.empty())
 		return;
@@ -274,6 +484,8 @@ void ControlChannel::sendNext(ClientCore& core) {
 
 	JSONSerializationType ev;
 	ev["cmd"] = out.cmd.toCharArray();
+	if (!out.via.isEmpty())
+		ev["via"] = out.via.toCharArray();
 	if (!out.requestId.isEmpty())
 		ev["id"] = out.requestId.toCharArray();
 

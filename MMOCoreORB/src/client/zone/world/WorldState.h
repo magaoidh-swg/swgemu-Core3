@@ -16,6 +16,7 @@
 #ifndef WORLDSTATE_H_
 #define WORLDSTATE_H_
 
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -40,6 +41,9 @@ public:
 		DIRTY_PARENT = 1 << 9,
 		DIRTY_INVITER = 1 << 10,
 		DIRTY_KIND = 1 << 11,
+		DIRTY_PERFORMANCE = 1 << 12,
+		DIRTY_SPEED = 1 << 13,
+		DIRTY_WEAPON = 1 << 14,
 	};
 
 	uint64 objectID;
@@ -68,6 +72,34 @@ public:
 	int maxHam[9];
 	int wounds[9];
 	std::vector<uint64> defenders;
+
+	// Where this object is kept (UpdateContainmentMessage). -1 is inside a
+	// volume container; 4 and above is slotted onto the parent.
+	bool hasContainment;
+	int containment;
+	String stf;				// "file:key" from the tangible name, empty if none
+	String templatePath;	// iff path when the crc is one we recognise
+
+	// WeaponRanges object controller message (0x140), metres
+	bool hasWeaponRange;
+	float idealRange;
+	float maxRange;
+
+	// CREO 6 performance (animation + performance index) and CREO 4 listen target
+	bool hasPerformance;
+	String performanceAnimation;
+	int performanceType;	// performance index, 0 when not performing
+	uint64 listenToID;
+	bool hasCreo4;
+
+	// CREO 4 speed. effectiveRunSpeed is runSpeed * speedMultiplierMod,
+	// which is what the server's speed check allows.
+	float accelerationBase;
+	float accelerationMod;
+	float speedMultiplierBase;
+	float speedMultiplierMod;
+	float runSpeed;
+	float walkSpeed;
 
 	bool hasPvp;
 	uint32 pvpStatus;
@@ -120,6 +152,17 @@ struct ObjectPosition {
 	}
 };
 
+struct CommandNote {
+	uint32 actionCount;
+	String command;
+	String requestId;
+	bool ok;
+	int error;
+	String errorName;
+	int detail;
+	float cooldown;
+};
+
 class WorldState : public Mutex, public Logger {
 	ClientCore* core;
 
@@ -157,6 +200,12 @@ class WorldState : public Mutex, public Logger {
 
 	// World events produced while handling packets, emitted by tick()
 	std::vector<std::pair<std::string, JSONSerializationType>> pendingEvents;
+	std::deque<CommandNote> commandNotes;
+	std::vector<String> abilityResultIds;
+
+	// Belongings changed since the last inventory event
+	bool inventoryDirty;
+	String lastPerformanceKey;
 	std::vector<std::pair<uint64, String>> removedCreatures;
 
 	// Settings (top-level option "world")
@@ -191,6 +240,18 @@ public:
 	void onCombatAction(uint64 attackerOid, uint64 defenderOid, uint8 hit, uint32 animationCRC);
 	void onRoomList(Message* pack);
 
+	/** WeaponRanges (object controller 0x140): ideal and max range in metres. */
+	void onWeaponRanges(uint64 weaponOid, float ideal, float maxRange);
+
+	/**
+	 * A CommandQueueRemove we sent. Assist uses it for per-ability cooldowns.
+	 * request ids "assist" and "attack" also become an abilityResult event.
+	 */
+	void noteCommandResult(uint32 actionCount, const String& command, const String& requestId, bool ok, int error, const String& errorName, int detail, float cooldown);
+
+	/** commandResult for this request id should also be emitted as abilityResult. */
+	void expectAbilityResult(const String& requestId);
+
 	// ===== Queries (thread-safe) =====
 
 	uint64 getSelfID();
@@ -206,8 +267,47 @@ public:
 	 */
 	bool resolveTarget(const String& spec, uint64& oid);
 
+	/**
+	 * An item we are carrying or wearing. spec is an object id or a
+	 * case-insensitive substring of its name, string id or template path.
+	 * More than one substring match is an error.
+	 */
+	bool resolveItem(const String& spec, uint64& oid, String& error);
+
+	/** Our inventory container, 0 if we have not been told about it yet. */
+	uint64 getInventoryID();
+
+	/** transferitemweapon, transferitemarmor or transferitemmisc for this item. */
+	String equipCommandFor(uint64 oid, const String& kindOverride, String& error);
+
 	/** Our own look-at target, set when we send a target update. */
 	void setSelfTarget(uint64 oid);
+
+	/**
+	 * Combat fields for one creature. present is false if we have not seen
+	 * it (or it was destroyed). effectiveRunSpeed is 0 until CREO 4 arrives.
+	 * weaponMaxRange is 0 until a WeaponRanges message for its weapon arrives.
+	 */
+	struct CombatView {
+		bool present;
+		bool player;
+		bool inCombat;
+		bool alive;
+		uint8 posture;
+		uint64 targetID;
+		uint64 weaponID;
+		float weaponIdealRange;
+		float weaponMaxRange;
+		float effectiveRunSpeed;
+
+		CombatView() : present(false), player(false), inCombat(false), alive(true), posture(0), targetID(0), weaponID(0), weaponIdealRange(0), weaponMaxRange(0), effectiveRunSpeed(0) {
+		}
+	};
+
+	bool getCombatView(uint64 oid, CombatView& view);
+
+	/** The latest CommandQueueRemove notes, oldest first. Assist reads them once per tick. */
+	void takeCommandNotes(std::vector<CommandNote>& out);
 
 	/** Follow this player instead of the group leader (empty = group leader). */
 	void setLeaderName(const String& name);
@@ -276,8 +376,24 @@ private:
 	void parseCreo6(WorldObject& obj, Message* pack);
 	void parseGroup6(uint64 oid, Message* pack);
 	bool applyCreo3Delta(WorldObject& obj, uint16 index, Message* pack);
+	bool applyCreo4Delta(WorldObject& obj, uint16 index, Message* pack);
 	bool applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack);
 	bool applyGroup6Delta(uint16 index, Message* pack);
+
+	void parseCreo4(WorldObject& obj, Message* pack);
+	void parseTangibleName(WorldObject& obj, Message* pack);
+
+	bool isBelongingLocked(const WorldObject& obj) const;
+	bool chainTouchesSelf(uint64 parent) const;
+	void noteInventoryLocked(const WorldObject& obj);
+	const char* containerTemplate(uint32 crc) const;
+	JSONSerializationType itemJSON(const WorldObject& obj) const;
+	JSONSerializationType itemsJSON() const;
+	JSONSerializationType performanceJSON(const WorldObject& obj) const;
+	JSONSerializationType movementJSON(const WorldObject& obj) const;
+	JSONSerializationType listenersJSON() const;
+	String performanceKeyLocked(const WorldObject& obj) const;
+	void fillWeaponRangeLocked(const WorldObject& creature, float& ideal, float& maxRange) const;
 
 	void noteDeathTransition(WorldObject& obj, uint8 oldPosture);
 
