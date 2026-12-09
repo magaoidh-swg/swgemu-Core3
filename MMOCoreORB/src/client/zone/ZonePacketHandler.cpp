@@ -480,8 +480,18 @@ void ZonePacketHandler::handleChatSystemMessage(Message* pack) {
 	if (pack->getOffset() + 4 <= pack->size())
 		parseProsePackage(pack, ev);
 
-	if (ev.contains("stf"))
-		info(true) << "> @" << ev["stf"].get<std::string>().c_str();
+	String stf = message.toString().trim();
+
+	if (ev.contains("stf")) {
+		stf = ev["stf"].get<std::string>().c_str();
+		info(true) << "> @" << stf;
+	} else if (stf.beginsWith("@")) {
+		// sendSystemMessage("@group:disbanded") arrives as the text itself
+		stf = stf.subString(1);
+	}
+
+	if (stf.beginsWith("group:"))
+		zone->getWorld()->onGroupMessage(stf);
 
 	core->emitEvent("systemMessage", ev);
 }

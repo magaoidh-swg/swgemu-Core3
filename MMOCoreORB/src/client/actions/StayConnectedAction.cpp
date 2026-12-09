@@ -17,6 +17,7 @@
 #include "client/zone/Zone.h"
 #include "client/zone/world/WorldState.h"
 #include "client/control/ControlChannel.h"
+#include "client/companion/Companion.h"
 
 class StayConnectedAction : public ActionBase {
 	// Configuration
@@ -39,6 +40,9 @@ class StayConnectedAction : public ActionBase {
 	// blocks on stdin for the life of the process.
 	ControlChannel* control;
 
+	// Group (and later follow) behaviour; survives reconnects
+	Companion* companion;
+
 public:
 	StayConnectedAction() :
 		seconds(0),
@@ -52,7 +56,8 @@ public:
 		skipped(false),
 		reconnects(0),
 		heldMs(0),
-		control(nullptr) {
+		control(nullptr),
+		companion(nullptr) {
 		setLogLevel(Logger::INFO);
 		setLoggingName("StayConnected");
 	}
@@ -168,8 +173,13 @@ public:
 		ev["logoutMode"] = mode.toCharArray();
 		core.emitEvent("holding", ev);
 
+		if (companion == nullptr) {
+			companion = new Companion(core);
+		}
+
 		if (core.options.get<bool>("/controlStdin", false) && control == nullptr) {
 			control = new ControlChannel();
+			control->setCompanion(companion);
 			control->start(core);
 		}
 
@@ -228,6 +238,8 @@ public:
 			if (world != nullptr) {
 				world->tick();
 			}
+
+			companion->tick(core);
 
 			if (control != nullptr) {
 				control->poll(core);

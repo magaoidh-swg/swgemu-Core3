@@ -113,6 +113,11 @@ class WorldState : public Mutex, public Logger {
 	// Chat rooms we were told about (ChatRoomList): id -> path
 	std::unordered_map<uint32, std::string> roomPaths;
 
+	// Last "@group:..." system message (stf key) and when it arrived, so the
+	// companion can tell a kick from a disband
+	String lastGroupMessage;
+	uint64 lastGroupMessageMs;
+
 	// World events produced while handling packets, emitted by tick()
 	std::vector<std::pair<std::string, JSONSerializationType>> pendingEvents;
 	std::vector<std::pair<uint64, String>> removedCreatures;
@@ -162,6 +167,31 @@ public:
 
 	/** Follow this player instead of the group leader (empty = group leader). */
 	void setLeaderName(const String& name);
+
+	/** The configured leader name, empty if the group leader is used. */
+	String getLeaderName();
+
+	/**
+	 * True if a name as the server shows it ("Jorn Takka [SWGEmu-Admin]",
+	 * colour codes and all) is the configured leader. Player first names
+	 * are unique, so the first name decides, without regard to case.
+	 */
+	bool isLeaderName(const String& name);
+
+	/** Our group (CREO 6 group id), 0 if none. */
+	uint64 getSelfGroupID();
+
+	/** Who invited us to a group (CREO 6), 0 if no invite is pending. */
+	uint64 getSelfInviterID();
+
+	/** Leader of our group (first member) and its name, 0 if none. */
+	uint64 getGroupLeader(String& name);
+
+	/** Remember a "@group:..." system message, e.g. "group:disbanded". */
+	void onGroupMessage(const String& stf);
+
+	/** The last group system message at or after sinceMs, empty if none. */
+	String getGroupMessageSince(uint64 sinceMs);
 
 	/** Full picture of the world, as the "state" event carries it. */
 	JSONSerializationType snapshot();

@@ -245,6 +245,7 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	groupDirty = false;
 	lastAnnouncedInviter = 0;
 	lastLeaderID = 0;
+	lastGroupMessageMs = 0;
 
 	eventsEnabled = true;
 	moveEventMs = 500;
@@ -1128,6 +1129,62 @@ void WorldState::setSelfTarget(uint64 oid) {
 void WorldState::setLeaderName(const String& name) {
 	Locker locker(this);
 	leaderName = name.trim();
+}
+
+String WorldState::getLeaderName() {
+	Locker locker(this);
+	return leaderName;
+}
+
+bool WorldState::isLeaderName(const String& name) {
+	Locker locker(this);
+
+	if (leaderName.isEmpty())
+		return false;
+
+	String wanted = firstName(stripColorCodes(leaderName)).toLowerCase();
+	String given = firstName(stripColorCodes(name)).toLowerCase();
+
+	return !given.isEmpty() && given == wanted;
+}
+
+uint64 WorldState::getSelfGroupID() {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+	return self != nullptr ? self->groupID : 0;
+}
+
+uint64 WorldState::getSelfInviterID() {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+	return self != nullptr ? self->inviterID : 0;
+}
+
+uint64 WorldState::getGroupLeader(String& name) {
+	Locker locker(this);
+
+	if (groupMembers.empty()) {
+		name = "";
+		return 0;
+	}
+
+	name = groupMembers.front().second;
+	return groupMembers.front().first;
+}
+
+void WorldState::onGroupMessage(const String& stf) {
+	Locker locker(this);
+
+	lastGroupMessage = stf;
+	lastGroupMessageMs = System::getMiliTime();
+}
+
+String WorldState::getGroupMessageSince(uint64 sinceMs) {
+	Locker locker(this);
+
+	return lastGroupMessageMs >= sinceMs ? lastGroupMessage : String("");
 }
 
 // ===== JSON =====
