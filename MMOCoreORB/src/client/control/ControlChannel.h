@@ -10,9 +10,14 @@
  *   {"cmd":"groupChat","text":"hi group"}
  *   {"cmd":"target","target":"leader"}       set our look-at target
  *   {"cmd":"state"} | {"cmd":"setLeader","name":"Name"} | {"cmd":"ping"} | {"cmd":"logout"}
+ *   {"cmd":"leaveGroup"}                     /leavegroup, reported as groupLeft "left"
+ *   {"cmd":"autoJoin","on":false}            stop (or start) answering invites
+ *   {"cmd":"moveTo","x":1,"y":2,"z":0,"cellId":0,"speed":5}   or "points":[{x,y,z?,cellId?},...]
+ *   {"cmd":"follow","target":"leader","distance":3}   walk the target's trail; "on":false stops
+ *   {"cmd":"stop"}                           stop moving (moveTo or follow)
  *
  * Everything that reaches the server (command, say, tell, groupChat,
- * target) goes through one queue, sent no faster than one per
+ * target, leaveGroup) goes through one queue, sent no faster than one per
  * commandIntervalMs, because the server throttles players to about five
  * commands a second.
  */
@@ -27,6 +32,7 @@
 #include "engine/util/JSONSerializationType.h"
 
 class ClientCore;
+class Companion;
 
 class ControlChannel : public Logger {
 public:
@@ -34,7 +40,7 @@ public:
 
 private:
 	struct Outgoing {
-		String cmd;			// command, say, tell, groupChat, target
+		String cmd;			// command, say, tell, groupChat, target, leaveGroup
 		String name;		// command name, or tell recipient
 		UnicodeString text;	// command arguments or chat text
 		String target;		// target spec, resolved when sent
@@ -54,8 +60,15 @@ private:
 	int commandIntervalMs;
 	int maxQueue;
 
+	Companion* companion;
+
 public:
 	ControlChannel();
+
+	/** Companion behaviour that group and movement requests act on. */
+	void setCompanion(Companion* value) {
+		companion = value;
+	}
 
 	/** Start reading stdin on a background thread and announce the protocol. */
 	void start(ClientCore& core);

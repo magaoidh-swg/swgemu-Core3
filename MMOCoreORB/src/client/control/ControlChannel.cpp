@@ -12,6 +12,7 @@
 #include "client/ClientCore.h"
 #include "client/zone/Zone.h"
 #include "client/zone/world/WorldState.h"
+#include "client/companion/Companion.h"
 
 namespace {
 	const int MAX_TEXT = 255;	// ChatManager IM_MAXSIZE
@@ -25,6 +26,7 @@ ControlChannel::ControlChannel() : Logger("ControlChannel") {
 	lastSendMs = 0;
 	commandIntervalMs = 250;
 	maxQueue = 50;
+	companion = nullptr;
 
 	setLogLevel(static_cast<Logger::LogLevel>(ClientCore::getLogLevel()));
 }
@@ -129,6 +131,8 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		}
 
 		JSONSerializationType ev = world->snapshot();
+		if (companion != nullptr)
+			ev["companion"] = companion->snapshot(core);
 		if (!requestId.isEmpty())
 			ev["id"] = requestId.toCharArray();
 		core.emitEvent("state", ev);
@@ -149,6 +153,36 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 	if (cmd == "logout") {
 		reply(core, requestId, cmd, true);
 		ClientCore::requestStop();
+		return;
+	}
+
+	if (cmd == "autoJoin") {
+		if (companion == nullptr) {
+			reply(core, requestId, cmd, false, "no companion");
+			return;
+		}
+
+		companion->setAutoJoin(json.value("on", true));
+		reply(core, requestId, cmd, true);
+		return;
+	}
+
+	// Movement is not a command: it goes out as transforms, paced by the mover
+	if (cmd == "moveTo" || cmd == "follow" || cmd == "stop") {
+		if (companion == nullptr) {
+			reply(core, requestId, cmd, false, "no companion");
+			return;
+		}
+
+		if (cmd == "stop" || (cmd == "follow" && !json.value("on", true))) {
+			companion->stop(core, "stopped");
+			reply(core, requestId, cmd, true);
+			return;
+		}
+
+		String error;
+		bool ok = cmd == "follow" ? companion->follow(core, json, requestId, error) : companion->moveTo(core, json, requestId, error);
+		reply(core, requestId, cmd, ok, error);
 		return;
 	}
 
@@ -188,6 +222,8 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		out.text = fromUtf8(text);
 	} else if (cmd == "target") {
 		// nothing more to check; "target" may be empty to clear it
+	} else if (cmd == "leaveGroup") {
+		out.target = "";
 	} else {
 		reply(core, requestId, cmd, false, "unknown cmd");
 		return;
@@ -250,6 +286,16 @@ void ControlChannel::sendNext(ClientCore& core) {
 		ev["args"] = out.text.toString().toCharArray();
 		ev["targetId"] = targetID;
 		ev["actionCount"] = actionCount;
+
+		if (sent && out.name == "leavegroup" && companion != nullptr)
+			companion->noteLeaveRequested();
+	} else if (out.cmd == "leaveGroup") {
+		uint32 actionCount = zone->sendCommand("leavegroup", UnicodeString(""), 0, out.requestId);
+		sent = actionCount != 0;
+		ev["actionCount"] = actionCount;
+
+		if (sent && companion != nullptr)
+			companion->noteLeaveRequested();
 	} else if (out.cmd == "say") {
 		// SpatialChatInternalCommand: "<target> <chatType> <mood> <flags> <language> <text>"
 		StringBuffer args;

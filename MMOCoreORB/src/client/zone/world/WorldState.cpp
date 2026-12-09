@@ -213,6 +213,7 @@ WorldObject::WorldObject(uint64 oid) {
 	level = 0;
 	groupID = 0;
 	inviterID = 0;
+	inviteCounter = 0;
 	targetID = 0;
 	weaponID = 0;
 
@@ -244,7 +245,11 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	groupObjectID = 0;
 	groupDirty = false;
 	lastAnnouncedInviter = 0;
+	lastAnnouncedInviteCounter = 0;
 	lastLeaderID = 0;
+	lastGroupMessageMs = 0;
+	selfCorrectionPending = false;
+	sceneCount = 0;
 
 	eventsEnabled = true;
 	moveEventMs = 500;
@@ -302,6 +307,9 @@ void WorldState::onStartScene(uint64 selfOid, const String& terrain, float x, fl
 	if (dot != -1)
 		name = name.subString(0, dot);
 	planet = name;
+
+	++sceneCount;
+	selfCorrectionPending = false;
 
 	WorldObject& self = getOrCreate(selfOid);
 	self.x = x;
@@ -378,6 +386,24 @@ void WorldState::onTransform(uint64 oid, uint64 parentOid, float x, float z, flo
 	if (counter != 0 && obj.movementCounter != 0 && counter < obj.movementCounter && obj.movementCounter - counter < 1000)
 		return;
 
+	applyTransformLocked(obj, parentOid, x, z, y, counter, speed);
+}
+
+void WorldState::onServerTransform(uint64 oid, uint64 parentOid, float x, float z, float y, uint32 counter, float speed) {
+	Locker locker(this);
+
+	WorldObject& obj = getOrCreate(oid);
+
+	// A teleport wins over whatever we believed, whatever its counter
+	applyTransformLocked(obj, parentOid, x, z, y, counter, (int) speed);
+
+	if (oid == selfID) {
+		selfCorrectionPending = true;
+		fillPositionLocked(obj, selfCorrection);
+	}
+}
+
+void WorldState::applyTransformLocked(WorldObject& obj, uint64 parentOid, float x, float z, float y, uint32 counter, int speed) {
 	obj.movementCounter = counter;
 	obj.x = x;
 	obj.y = y;
@@ -574,7 +600,7 @@ void WorldState::parseCreo6(WorldObject& obj, Message* pack) {
 	obj.weaponID = pack->parseLong();
 	obj.groupID = pack->parseLong();
 	obj.inviterID = pack->parseLong();
-	pack->parseLong(); // invite counter
+	obj.inviteCounter = pack->parseLong();
 	pack->parseInt(); // guild
 	obj.targetID = pack->parseLong();
 	pack->parseByte(); // mood id
@@ -779,10 +805,11 @@ bool WorldState::applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack) 
 
 	case 0x07: { // group inviter, invite counter
 		uint64 inviter = pack->parseLong();
-		pack->parseLong();
+		uint64 counter = pack->parseLong();
 
-		if (inviter != obj.inviterID) {
+		if (inviter != obj.inviterID || counter != obj.inviteCounter) {
 			obj.inviterID = inviter;
+			obj.inviteCounter = counter;
 			obj.dirty |= WorldObject::DIRTY_INVITER;
 		}
 		return true;
@@ -1130,6 +1157,141 @@ void WorldState::setLeaderName(const String& name) {
 	leaderName = name.trim();
 }
 
+String WorldState::getLeaderName() {
+	Locker locker(this);
+	return leaderName;
+}
+
+bool WorldState::isLeaderName(const String& name) {
+	Locker locker(this);
+
+	if (leaderName.isEmpty())
+		return false;
+
+	String wanted = firstName(stripColorCodes(leaderName)).toLowerCase();
+	String given = firstName(stripColorCodes(name)).toLowerCase();
+
+	return !given.isEmpty() && given == wanted;
+}
+
+uint64 WorldState::getSelfGroupID() {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+	return self != nullptr ? self->groupID : 0;
+}
+
+uint64 WorldState::getSelfInviterID(uint64* counter) {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+
+	if (counter != nullptr)
+		*counter = self != nullptr ? self->inviteCounter : 0;
+
+	return self != nullptr ? self->inviterID : 0;
+}
+
+uint64 WorldState::getGroupLeader(String& name) {
+	Locker locker(this);
+
+	if (groupMembers.empty()) {
+		name = "";
+		return 0;
+	}
+
+	name = groupMembers.front().second;
+	return groupMembers.front().first;
+}
+
+void WorldState::onGroupMessage(const String& stf) {
+	Locker locker(this);
+
+	lastGroupMessage = stf;
+	lastGroupMessageMs = System::getMiliTime();
+}
+
+String WorldState::getGroupMessageSince(uint64 sinceMs) {
+	Locker locker(this);
+
+	return lastGroupMessageMs >= sinceMs ? lastGroupMessage : String("");
+}
+
+// ===== Positions =====
+
+void WorldState::fillPositionLocked(const WorldObject& obj, ObjectPosition& pos) {
+	pos.x = obj.x;
+	pos.y = obj.y;
+	pos.z = obj.z;
+	pos.cellID = obj.parentID;
+	pos.buildingID = 0;
+	pos.counter = obj.movementCounter;
+	pos.speed = obj.speed;
+
+	if (obj.parentID != 0) {
+		auto it = objects.find(obj.parentID);
+
+		if (it != objects.end())
+			pos.buildingID = it->second.parentID;
+	}
+}
+
+bool WorldState::getPosition(uint64 oid, ObjectPosition& pos) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+
+	if (obj == nullptr)
+		return false;
+
+	fillPositionLocked(*obj, pos);
+	return true;
+}
+
+bool WorldState::isPresent(uint64 oid) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+	return obj != nullptr && (obj->baselinesDone || obj->hasCreo3);
+}
+
+String WorldState::getPlanet() {
+	Locker locker(this);
+	return planet;
+}
+
+uint32 WorldState::getSceneCount() {
+	Locker locker(this);
+	return sceneCount;
+}
+
+uint8 WorldState::getSelfPosture() {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+	return self != nullptr ? self->posture : 0;
+}
+
+void WorldState::setSelfPosition(float x, float y, float z, uint64 cellID, uint32 counter, int speed) {
+	Locker locker(this);
+
+	if (selfID == 0)
+		return;
+
+	applyTransformLocked(getOrCreate(selfID), cellID, x, z, y, counter, speed);
+}
+
+bool WorldState::takeSelfCorrection(ObjectPosition& pos) {
+	Locker locker(this);
+
+	if (!selfCorrectionPending)
+		return false;
+
+	selfCorrectionPending = false;
+	pos = selfCorrection;
+	return true;
+}
+
 // ===== JSON =====
 
 const char* WorldState::getPostureName(uint8 posture) {
@@ -1368,7 +1530,7 @@ void WorldState::tick() {
 
 			if (obj.objectID == selfID) {
 				if (obj.dirty & WorldObject::DIRTY_INVITER) {
-					if (obj.inviterID != 0 && obj.inviterID != lastAnnouncedInviter) {
+					if (obj.inviterID != 0 && (obj.inviterID != lastAnnouncedInviter || obj.inviteCounter != lastAnnouncedInviteCounter)) {
 						JSONSerializationType ev;
 						ev["inviterId"] = obj.inviterID;
 
@@ -1378,6 +1540,7 @@ void WorldState::tick() {
 					}
 
 					lastAnnouncedInviter = obj.inviterID;
+					lastAnnouncedInviteCounter = obj.inviteCounter;
 				}
 
 				bool moveDue = obj.moved && movedFar && now - obj.lastMoveEventMs >= (uint64) moveEventMs;

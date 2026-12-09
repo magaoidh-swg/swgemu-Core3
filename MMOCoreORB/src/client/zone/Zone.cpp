@@ -228,6 +228,62 @@ bool Zone::takePendingTell(uint32 sequence, String& recipient, String& requestId
 	return true;
 }
 
+bool Zone::sendDataTransform(uint32 timeStamp, uint32 moveCount, uint64 cellID, float x, float z, float y, float heading, float speed) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// Written by hand rather than with ObjectControllerMessage: the int that
+	// follows the object id is the transform's timestamp, not a 0. Priority
+	// 0x21 makes the server broadcast it as a light update, as it does for the
+	// real client; both arrive as UpdateTransform(WithParent)Message.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x80CE5E46); // ObjControllerMessage
+	msg->insertInt(0x21);
+	msg->insertInt(cellID != 0 ? 0xF1 : 0x71);
+	msg->insertLong(creatureID);
+	msg->insertInt(timeStamp);
+	msg->insertInt(moveCount);
+
+	if (cellID != 0)
+		msg->insertLong(cellID);
+
+	// Rotation about the vertical axis (Quaternion::setHeadingDirection): x, y, z, w
+	msg->insertFloat(0.f);
+	msg->insertFloat(Math::sin(heading / 2.f));
+	msg->insertFloat(0.f);
+	msg->insertFloat(Math::cos(heading / 2.f));
+
+	msg->insertFloat(x);
+	msg->insertFloat(z);
+	msg->insertFloat(y);
+	msg->insertFloat(speed);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
+bool Zone::sendTeleportAck(uint32 moveCount) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// TeleportAckCallback reads one int (the header's) and clears the
+	// teleporting flag; the counter follows for good measure.
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x13F);
+	msg->insertInt(moveCount);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
 SceneObject* Zone::getObject(uint64 objid) {
 	if (objectManager == nullptr)
 		return nullptr;

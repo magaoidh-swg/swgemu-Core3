@@ -61,6 +61,7 @@ public:
 	int level;
 	uint64 groupID;
 	uint64 inviterID;
+	uint64 inviteCounter;	// rises with every invite, so a second one from the same player shows
 	uint64 targetID;
 	uint64 weaponID;
 	int ham[9];
@@ -92,6 +93,33 @@ public:
 	}
 };
 
+/**
+ * Where an object is. Inside a building x/y/z are relative to the
+ * building (every cell of a building shares its frame) and cellID is the
+ * cell; outdoors cellID is 0 and they are world coordinates.
+ */
+struct ObjectPosition {
+	float x, y, z;
+	uint64 cellID;
+	uint64 buildingID;	// the cell's parent if we know it, else 0
+	uint32 counter;		// movement counter of the last transform
+	int speed;
+
+	ObjectPosition() : x(0), y(0), z(0), cellID(0), buildingID(0), counter(0), speed(0) {
+	}
+
+	/**
+	 * Coordinates in this frame can be compared with other's: both outdoors,
+	 * the same cell, or two cells of the same known building.
+	 */
+	bool sameFrame(const ObjectPosition& other) const {
+		if (cellID == 0 || other.cellID == 0)
+			return cellID == other.cellID;
+
+		return cellID == other.cellID || (buildingID != 0 && buildingID == other.buildingID);
+	}
+};
+
 class WorldState : public Mutex, public Logger {
 	ClientCore* core;
 
@@ -105,6 +133,7 @@ class WorldState : public Mutex, public Logger {
 	std::vector<std::pair<uint64, String>> groupMembers;
 	bool groupDirty;
 	uint64 lastAnnouncedInviter;
+	uint64 lastAnnouncedInviteCounter;
 
 	// Optional leader by name; empty = the group leader
 	String leaderName;
@@ -112,6 +141,19 @@ class WorldState : public Mutex, public Logger {
 
 	// Chat rooms we were told about (ChatRoomList): id -> path
 	std::unordered_map<uint32, std::string> roomPaths;
+
+	// Last "@group:..." system message (stf key) and when it arrived, so the
+	// companion can tell a kick from a disband
+	String lastGroupMessage;
+	uint64 lastGroupMessageMs;
+
+	// The server moved us (DataTransform to our own creature: a bounce-back,
+	// teleport or synchronize), waiting for the mover to take it
+	bool selfCorrectionPending;
+	ObjectPosition selfCorrection;
+
+	// Scene starts seen (CmdStartScene), so the mover notices a zone change
+	uint32 sceneCount;
 
 	// World events produced while handling packets, emitted by tick()
 	std::vector<std::pair<std::string, JSONSerializationType>> pendingEvents;
@@ -136,6 +178,13 @@ public:
 	void onDestroy(uint64 oid);
 	void onContainment(uint64 oid, uint64 parentOid, int type);
 	void onTransform(uint64 oid, uint64 parentOid, float x, float z, float y, uint32 counter, int speed);
+
+	/**
+	 * A DataTransform / DataTransformWithParent object controller message
+	 * from the server: someone was teleported (sent to everyone in range,
+	 * including the one moved) or our own position was corrected.
+	 */
+	void onServerTransform(uint64 oid, uint64 parentOid, float x, float z, float y, uint32 counter, float speed);
 	void onBaseline(uint64 oid, uint32 typeTag, uint8 number, Message* pack);
 	void onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack);
 	void onPvpStatus(uint64 oid, uint32 pvpStatus, uint32 faction);
@@ -163,6 +212,56 @@ public:
 	/** Follow this player instead of the group leader (empty = group leader). */
 	void setLeaderName(const String& name);
 
+	/** The configured leader name, empty if the group leader is used. */
+	String getLeaderName();
+
+	/**
+	 * True if a name as the server shows it ("Jorn Takka [SWGEmu-Admin]",
+	 * colour codes and all) is the configured leader. Player first names
+	 * are unique, so the first name decides, without regard to case.
+	 */
+	bool isLeaderName(const String& name);
+
+	/** Our group (CREO 6 group id), 0 if none. */
+	uint64 getSelfGroupID();
+
+	/**
+	 * Who invited us to a group (CREO 6), 0 if no invite is pending, and the
+	 * invite counter, which changes with every invite.
+	 */
+	uint64 getSelfInviterID(uint64* counter = nullptr);
+
+	/** Leader of our group (first member) and its name, 0 if none. */
+	uint64 getGroupLeader(String& name);
+
+	/** Remember a "@group:..." system message, e.g. "group:disbanded". */
+	void onGroupMessage(const String& stf);
+
+	/** The last group system message at or after sinceMs, empty if none. */
+	String getGroupMessageSince(uint64 sinceMs);
+
+	// ===== Positions =====
+
+	/** Position of a known object; false if we have not seen it (or it was destroyed). */
+	bool getPosition(uint64 oid, ObjectPosition& pos);
+
+	/** True once the creature's baselines have arrived and it was not destroyed since. */
+	bool isPresent(uint64 oid);
+
+	/** Planet name from CmdStartScene, e.g. "tatooine". */
+	String getPlanet();
+
+	/** Number of scene starts so far; changes when we zone (or zone in again). */
+	uint32 getSceneCount();
+
+	uint8 getSelfPosture();
+
+	/** We moved ourselves: keep the model (and the self event) up to date. */
+	void setSelfPosition(float x, float y, float z, uint64 cellID, uint32 counter, int speed);
+
+	/** Take a pending server correction of our own position, if any. */
+	bool takeSelfCorrection(ObjectPosition& pos);
+
 	/** Full picture of the world, as the "state" event carries it. */
 	JSONSerializationType snapshot();
 
@@ -183,6 +282,8 @@ private:
 	void noteDeathTransition(WorldObject& obj, uint8 oldPosture);
 
 	uint64 getLeaderIDLocked();
+	void applyTransformLocked(WorldObject& obj, uint64 parentOid, float x, float z, float y, uint32 counter, int speed);
+	void fillPositionLocked(const WorldObject& obj, ObjectPosition& pos);
 	bool isTrackedLocked(const WorldObject& obj, uint64 leaderID);
 
 	JSONSerializationType objectJSON(const WorldObject& obj, bool full);

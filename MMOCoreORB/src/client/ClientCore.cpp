@@ -104,6 +104,7 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 		("wait-after-zone", po::value<int>(), "Seconds to wait before shutdown (runs after logout; use --stay to hold the character in the world)")
 		("json-events", "Write state changes to stdout as one JSON object per line ({\"event\":...})")
 		("control-stdin", "With --stay: read control commands from stdin, one JSON object per line ({\"cmd\":...})")
+		("leader", po::value<std::string>(), "With --stay: the player this companion serves (joins their group on invite, follows them)")
 		("logout-mode", po::value<std::string>(), "How logoutCharacter leaves the world: safe (sit + /logout, wait for the server) or disconnect");
 
 	po::variables_map vm;
@@ -184,6 +185,7 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 	if (vm.count("wait-after-zone")) config["waitAfterZone"] = vm["wait-after-zone"].as<int>();
 	if (vm.count("json-events")) config["jsonEvents"] = true;
 	if (vm.count("control-stdin")) config["controlStdin"] = true;
+	if (vm.count("leader")) config["leader"] = vm["leader"].as<std::string>();
 	if (vm.count("logout-mode")) config["logoutMode"] = vm["logout-mode"].as<std::string>();
 
 	{

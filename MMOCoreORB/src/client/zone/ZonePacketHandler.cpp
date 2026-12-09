@@ -480,8 +480,18 @@ void ZonePacketHandler::handleChatSystemMessage(Message* pack) {
 	if (pack->getOffset() + 4 <= pack->size())
 		parseProsePackage(pack, ev);
 
-	if (ev.contains("stf"))
-		info(true) << "> @" << ev["stf"].get<std::string>().c_str();
+	String stf = message.toString().trim();
+
+	if (ev.contains("stf")) {
+		stf = ev["stf"].get<std::string>().c_str();
+		info(true) << "> @" << stf;
+	} else if (stf.beginsWith("@")) {
+		// sendSystemMessage("@group:disbanded") arrives as the text itself
+		stf = stf.subString(1);
+	}
+
+	if (stf.beginsWith("group:"))
+		zone->getWorld()->onGroupMessage(stf);
 
 	core->emitEvent("systemMessage", ev);
 }
@@ -503,6 +513,12 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 		break;
 	case 0xCC: // CombatAction
 		handleCombatAction(pack);
+		break;
+	case 0x71: // DataTransform
+		handleDataTransform(objectID, pack, false);
+		break;
+	case 0xF1: // DataTransformWithParent
+		handleDataTransform(objectID, pack, true);
 		break;
 	default:
 		break;
@@ -597,6 +613,27 @@ void ZonePacketHandler::handleCombatAction(Message* pack) {
 	}
 
 	zone->getWorld()->onCombatAction(attackerID, defenderID, hit, animationCRC);
+}
+
+/**
+ * The server sends DataTransform(WithParent) when it moves a creature
+ * itself (GroundZoneComponent::teleport, also used to bounce a player back
+ * to the last valid position) and to synchronize a player standing still.
+ * Layout as server/zone/packets/object/DataTransform(WithParent).h write it.
+ */
+void ZonePacketHandler::handleDataTransform(uint64 objectID, Message* pack, bool withParent) {
+	uint32 counter = pack->parseInt();
+	uint64 parentID = withParent ? pack->parseLong() : 0;
+
+	for (int i = 0; i < 4; ++i)
+		pack->parseFloat(); // direction x, y, z, w
+
+	float x = pack->parseFloat();
+	float z = pack->parseFloat();
+	float y = pack->parseFloat();
+	float speed = pack->parseFloat();
+
+	zone->getWorld()->onServerTransform(objectID, parentID, x, z, y, counter, speed);
 }
 
 void ZonePacketHandler::handleDeltasMessage(Message* pack) {
