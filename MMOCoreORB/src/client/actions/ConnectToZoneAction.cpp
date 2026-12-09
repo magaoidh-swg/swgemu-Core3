@@ -104,11 +104,26 @@ public:
 		core.zone = new Zone(&core, accountId, sessionId, galaxy.getAddress(), galaxy.getPort());
 		core.zone->start();
 
-		// Wait briefly for connection to establish
-		Thread::sleep(100);
+		// Wait for the session handshake and ClientIdMessage (Zone::run sets
+		// started once both are done). Sending SelectCharacter before the
+		// ClientIdMessage would be ignored by the server.
+		for (int i = 0; i < 400 && !core.zone->isStarted() && core.zone->getLastError().isEmpty(); i++) {
+			Thread::sleep(50);
+		}
 
-		if (!core.zone->isConnected()) {
+		if (!core.zone->isConnected() || !core.zone->isStarted()) {
 			result.setError("Zone connection failed", 4);
+			return;
+		}
+
+		// The server answers ClientIdMessage with ClientPermissionsMessage;
+		// canLogin is false while it is loading or shutting down.
+		for (int i = 0; i < 200 && !core.zone->hasPermissions(); i++) {
+			Thread::sleep(50);
+		}
+
+		if (core.zone->hasPermissions() && !core.zone->getCanLogin()) {
+			result.setError("Zone server is not accepting logins (loading or shutting down)", 5);
 			return;
 		}
 

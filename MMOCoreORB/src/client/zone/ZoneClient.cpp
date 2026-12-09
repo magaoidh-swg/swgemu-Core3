@@ -11,6 +11,7 @@
 
 ZoneClient::ZoneClient(const String& address, int port) {
 	packetCount.set(0);
+	lastReceivedMs.store(System::getMiliTime());
 
 	client = new ClientProxy(address, port);
 	client->setHandler(this);
@@ -34,6 +35,8 @@ ZoneClient::~ZoneClient() {
 }
 
 void ZoneClient::handleMessage(ServiceClient* client, Packet* message) {
+	lastReceivedMs.store(System::getMiliTime());
+
 	basePacketHandler->handlePacket(ZoneClient::client, message);
 }
 

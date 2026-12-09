@@ -32,8 +32,11 @@ class Zone : public Thread, public Mutex, public Logger {
 	Time startTime;
 	bool started;
 	bool sceneReady;
+	bool logoutReceived;	// server sent LogoutMessage (safe /logout completed)
+	uint32 commandCounter;	// actionCount sequence for CommandQueueEnqueue
 
 	// Client permissions from server
+	volatile bool permissionsReceived;
 	bool canLogin;
 	bool canCreateRegularCharacter;
 	bool canCreateJediCharacter;
@@ -191,7 +194,41 @@ public:
 		return sceneReady;
 	}
 
+	void setLogoutReceived() {
+		Locker locker(this);
+		logoutReceived = true;
+	}
+
+	bool isLogoutReceived() {
+		Locker locker(this);
+		return logoutReceived;
+	}
+
+	/**
+	 * Queue a command for our creature, as the real client does for slash
+	 * commands (ObjControllerMessage 0x116 CommandQueueEnqueue).
+	 *
+	 * @param command lower-case command name from the command table, e.g. "sitserver"
+	 * @param arguments command arguments (may be empty)
+	 * @param targetID target object id (0 for none)
+	 * @return false if there is no character or no connection
+	 */
+	bool sendCommand(const String& command, const UnicodeString& arguments = UnicodeString(""), uint64 targetID = 0);
+
+	/**
+	 * Milliseconds since the last datagram from the zone server, or 0 if
+	 * the client is not created yet.
+	 */
+	uint64 getMillisSinceLastReceive() {
+		return client != nullptr ? client->getMillisSinceLastReceive() : 0;
+	}
+
+	bool hasPermissions() const {
+		return permissionsReceived;
+	}
+
 	void setPermissions(bool login, bool createRegular, bool createJedi, bool skipTutorial) {
+		permissionsReceived = true;
 		canLogin = login;
 		canCreateRegularCharacter = createRegular;
 		canCreateJediCharacter = createJedi;
