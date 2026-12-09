@@ -253,6 +253,27 @@ public:
 	bool takePendingTell(uint32 sequence, String& recipient, String& requestId);
 
 	/**
+	 * Move our creature: ObjControllerMessage 0x71 DataTransform (outdoors,
+	 * cellID 0) or 0xF1 DataTransformWithParent (inside a cell), as
+	 * server/zone/packets/object/transform/Transform.h parses them.
+	 *
+	 * @param timeStamp client clock in ms; the server wants it rising, at
+	 *        least 200ms apart between moves (Transform::MIN_DELTA)
+	 * @param moveCount increases with every update; observers see it as the
+	 *        movement counter of our UpdateTransform messages
+	 * @param heading radians, 0 = +y (north), clockwise towards +x
+	 * @param speed metres per second we are moving at, 0 when standing
+	 */
+	bool sendDataTransform(uint32 timeStamp, uint32 moveCount, uint64 cellID, float x, float z, float y, float heading, float speed);
+
+	/**
+	 * Acknowledge a teleport (ObjControllerMessage 0x13F). After moving us
+	 * (including a bounce-back) the server ignores our transforms until it
+	 * gets this.
+	 */
+	bool sendTeleportAck(uint32 moveCount);
+
+	/**
 	 * Milliseconds since the last datagram from the zone server, or 0 if
 	 * the client is not created yet.
 	 */

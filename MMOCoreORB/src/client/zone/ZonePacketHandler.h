@@ -33,6 +33,7 @@ public:
 	void handleSpatialChat(Message* pack);
 	void handleCommandQueueRemove(Message* pack);
 	void handleCombatAction(Message* pack);
+	void handleDataTransform(uint64 objectID, Message* pack, bool withParent);
 	void handleDeltasMessage(Message* pack);
 	void handleUpdateTransformMessage(Message* pack, bool withParent);
 	void handleUpdatePvpStatusMessage(Message* pack);

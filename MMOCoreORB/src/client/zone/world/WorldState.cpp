@@ -246,6 +246,8 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	lastAnnouncedInviter = 0;
 	lastLeaderID = 0;
 	lastGroupMessageMs = 0;
+	selfCorrectionPending = false;
+	sceneCount = 0;
 
 	eventsEnabled = true;
 	moveEventMs = 500;
@@ -303,6 +305,9 @@ void WorldState::onStartScene(uint64 selfOid, const String& terrain, float x, fl
 	if (dot != -1)
 		name = name.subString(0, dot);
 	planet = name;
+
+	++sceneCount;
+	selfCorrectionPending = false;
 
 	WorldObject& self = getOrCreate(selfOid);
 	self.x = x;
@@ -379,6 +384,24 @@ void WorldState::onTransform(uint64 oid, uint64 parentOid, float x, float z, flo
 	if (counter != 0 && obj.movementCounter != 0 && counter < obj.movementCounter && obj.movementCounter - counter < 1000)
 		return;
 
+	applyTransformLocked(obj, parentOid, x, z, y, counter, speed);
+}
+
+void WorldState::onServerTransform(uint64 oid, uint64 parentOid, float x, float z, float y, uint32 counter, float speed) {
+	Locker locker(this);
+
+	WorldObject& obj = getOrCreate(oid);
+
+	// A teleport wins over whatever we believed, whatever its counter
+	applyTransformLocked(obj, parentOid, x, z, y, counter, (int) speed);
+
+	if (oid == selfID) {
+		selfCorrectionPending = true;
+		fillPositionLocked(obj, selfCorrection);
+	}
+}
+
+void WorldState::applyTransformLocked(WorldObject& obj, uint64 parentOid, float x, float z, float y, uint32 counter, int speed) {
 	obj.movementCounter = counter;
 	obj.x = x;
 	obj.y = y;
@@ -1185,6 +1208,81 @@ String WorldState::getGroupMessageSince(uint64 sinceMs) {
 	Locker locker(this);
 
 	return lastGroupMessageMs >= sinceMs ? lastGroupMessage : String("");
+}
+
+// ===== Positions =====
+
+void WorldState::fillPositionLocked(const WorldObject& obj, ObjectPosition& pos) {
+	pos.x = obj.x;
+	pos.y = obj.y;
+	pos.z = obj.z;
+	pos.cellID = obj.parentID;
+	pos.buildingID = 0;
+	pos.counter = obj.movementCounter;
+	pos.speed = obj.speed;
+
+	if (obj.parentID != 0) {
+		auto it = objects.find(obj.parentID);
+
+		if (it != objects.end())
+			pos.buildingID = it->second.parentID;
+	}
+}
+
+bool WorldState::getPosition(uint64 oid, ObjectPosition& pos) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+
+	if (obj == nullptr)
+		return false;
+
+	fillPositionLocked(*obj, pos);
+	return true;
+}
+
+bool WorldState::isPresent(uint64 oid) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+	return obj != nullptr && (obj->baselinesDone || obj->hasCreo3);
+}
+
+String WorldState::getPlanet() {
+	Locker locker(this);
+	return planet;
+}
+
+uint32 WorldState::getSceneCount() {
+	Locker locker(this);
+	return sceneCount;
+}
+
+uint8 WorldState::getSelfPosture() {
+	Locker locker(this);
+
+	WorldObject* self = find(selfID);
+	return self != nullptr ? self->posture : 0;
+}
+
+void WorldState::setSelfPosition(float x, float y, float z, uint64 cellID, uint32 counter, int speed) {
+	Locker locker(this);
+
+	if (selfID == 0)
+		return;
+
+	applyTransformLocked(getOrCreate(selfID), cellID, x, z, y, counter, speed);
+}
+
+bool WorldState::takeSelfCorrection(ObjectPosition& pos) {
+	Locker locker(this);
+
+	if (!selfCorrectionPending)
+		return false;
+
+	selfCorrectionPending = false;
+	pos = selfCorrection;
+	return true;
 }
 
 // ===== JSON =====

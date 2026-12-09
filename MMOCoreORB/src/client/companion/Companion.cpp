@@ -28,9 +28,13 @@ namespace {
 	const uint64 GROUP_REASON_WAIT_MS = 2000;		// wait this long for it after the delta
 	const uint64 GROUP_LEADER_WAIT_MS = 3000;		// for the GRUP baseline after joining
 	const uint64 INVITER_NAME_WAIT_MS = 5000;		// for the inviter's baselines
+
+	const uint64 STAND_RETRY_MS = 3000;			// re-send /stand while still not upright
+	const size_t MAX_MOVE_POINTS = 64;
+	const float MAX_MOVE_LENGTH = 500.f;			// metres per moveTo
 }
 
-Companion::Companion(ClientCore& core) : Logger("Companion") {
+Companion::Companion(ClientCore& core) : Logger("Companion"), mover(core) {
 	autoJoin = core.options.get<bool>("/companion/autoJoin", true);
 	inviteDelayMs = core.options.get<int>("/companion/inviteDelayMs", 750);
 
@@ -42,6 +46,9 @@ Companion::Companion(ClientCore& core) : Logger("Companion") {
 	groupLostMs = 0;
 	lostGroupID = 0;
 	leaveRequestedMs = 0;
+
+	mode = MODE_IDLE;
+	standRequestedMs = 0;
 
 	setLogLevel(static_cast<Logger::LogLevel>(ClientCore::getLogLevel()));
 }
@@ -75,6 +82,7 @@ void Companion::tick(ClientCore& core) {
 	}
 
 	tickGroup(core, zone, world, now);
+	tickMovement(core, zone, world, now);
 }
 
 void Companion::tickGroup(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
@@ -192,6 +200,193 @@ void Companion::handleInvite(ClientCore& core, Zone* zone, WorldState* world, ui
 	core.emitEvent("groupInviteHandled", ev);
 }
 
+// ===== Movement =====
+
+void Companion::tickMovement(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
+	if (mover.hasPath()) {
+		uint8 posture = world->getSelfPosture();
+
+		// Move only upright. Sitting, crouched, prone or lying down: stand up
+		// first; knocked down, incapacitated or dead: wait.
+		if (posture != 0) {
+			mover.setHold(true);
+
+			if ((posture == 1 || posture == 2 || posture == 7 || posture == 8) && now - standRequestedMs >= STAND_RETRY_MS) {
+				standRequestedMs = now;
+				zone->sendCommand("stand", UnicodeString(""), 0, "companion");
+			}
+		} else {
+			mover.setHold(false);
+		}
+	}
+
+	Mover::TickResult result = mover.tick(core, now);
+
+	if (result.sessionReset && mode != MODE_IDLE)
+		finishMove(core, "zoneChanged");
+
+	if (result.corrected) {
+		JSONSerializationType ev;
+		Mover::addPosition(ev, mover.getPosition());
+
+		JSONSerializationType from;
+		Mover::addPosition(from, result.correctedFrom);
+		ev["from"] = from;
+		ev["distance"] = result.correctionDistance;
+
+		warning() << "Server moved us back " << result.correctionDistance << "m";
+		core.emitEvent("positionCorrected", ev);
+
+		if (mode == MODE_MOVETO) {
+			mover.clearPath();
+			finishMove(core, "corrected");
+		}
+	}
+
+	if (mode == MODE_MOVETO && !mover.hasPath() && !mover.isMoving())
+		finishMove(core, "arrived");
+}
+
+bool Companion::moveTo(ClientCore& core, const JSONSerializationType& request, const String& requestId, String& error) {
+	Zone* zone = core.zone;
+	WorldState* world = zone != nullptr ? zone->getWorld() : nullptr;
+
+	if (world == nullptr || !zone->isSceneReady()) {
+		error = "not zoned in";
+		return false;
+	}
+
+	ObjectPosition from;
+
+	if (mover.isPositionKnown())
+		from = mover.getPosition();
+	else if (!world->getPosition(world->getSelfID(), from)) {
+		error = "own position not known yet";
+		return false;
+	}
+
+	JSONSerializationType points = JSONSerializationType::array();
+
+	if (request.contains("points") && request["points"].is_array())
+		points = request["points"];
+	else
+		points.push_back(request);
+
+	if (points.empty() || points.size() > MAX_MOVE_POINTS) {
+		error = "points must hold 1 to " + String::valueOf((int) MAX_MOVE_POINTS) + " points";
+		return false;
+	}
+
+	std::deque<Mover::Waypoint> path;
+	ObjectPosition previous = from;
+	float length = 0;
+
+	for (auto& point : points) {
+		bool absolute = point.is_object() && point.contains("x") && point.contains("y") && point["x"].is_number() && point["y"].is_number();
+		bool relative = point.is_object() && point.contains("dx") && point.contains("dy") && point["dx"].is_number() && point["dy"].is_number();
+
+		if (!absolute && !relative) {
+			error = "each point needs numeric x and y (or dx and dy, relative to the point before)";
+			return false;
+		}
+
+		ObjectPosition p;
+		p.x = absolute ? point["x"].get<float>() : previous.x + point["dx"].get<float>();
+		p.y = absolute ? point["y"].get<float>() : previous.y + point["dy"].get<float>();
+		p.z = point.contains("z") && point["z"].is_number() ? point["z"].get<float>() : previous.z;
+		p.cellID = point.contains("cellId") && point["cellId"].is_number() ? point["cellId"].get<uint64>() : previous.cellID;
+
+		if (p.cellID != 0) {
+			// A cell's own position record carries its building as "cell"
+			ObjectPosition cell;
+
+			if (!world->getPosition(p.cellID, cell) || cell.cellID == 0) {
+				error = "unknown cell " + String::valueOf(p.cellID);
+				return false;
+			}
+
+			p.buildingID = cell.cellID;
+		}
+
+		if (!p.sameFrame(previous)) {
+			error = "cannot walk a straight line between outdoors and a building, or between buildings";
+			return false;
+		}
+
+		length += Mover::distance2d(previous, p);
+		path.push_back(Mover::Waypoint(p));
+		previous = p;
+	}
+
+	if (length > MAX_MOVE_LENGTH) {
+		error = "path longer than " + String::valueOf((int) MAX_MOVE_LENGTH) + "m";
+		return false;
+	}
+
+	if (mode == MODE_MOVETO)
+		finishMove(core, "replaced");
+
+	float speed = request.contains("speed") && request["speed"].is_number() ? request["speed"].get<float>() : 0.f;
+
+	mover.setPath(path, speed);
+	mode = MODE_MOVETO;
+	moveRequestId = requestId;
+	moveDestination = previous;
+
+	JSONSerializationType ev;
+	ev["mode"] = "moveTo";
+	if (!requestId.isEmpty())
+		ev["id"] = requestId.toCharArray();
+	Mover::addPosition(ev, previous);
+
+	JSONSerializationType start;
+	Mover::addPosition(start, from);
+	ev["from"] = start;
+	ev["points"] = (int) path.size();
+	ev["distance"] = length;
+	ev["speed"] = speed > 0.f && speed < mover.getMaxSpeed() ? speed : mover.getMaxSpeed();
+	core.emitEvent("moveStarted", ev);
+
+	return true;
+}
+
+void Companion::stop(ClientCore& core, const String& reason) {
+	mover.clearPath();
+
+	if (mode == MODE_MOVETO)
+		finishMove(core, reason.toCharArray());
+}
+
+void Companion::finishMove(ClientCore& core, const char* result) {
+	if (mode == MODE_IDLE)
+		return;
+
+	uint64 durationMs = System::getMiliTime() - mover.getPathStartMs();
+
+	JSONSerializationType ev;
+	ev["mode"] = "moveTo";
+	if (!moveRequestId.isEmpty())
+		ev["id"] = moveRequestId.toCharArray();
+	ev["result"] = result;
+	ev["ok"] = strcmp(result, "arrived") == 0;
+	Mover::addPosition(ev, mover.getPosition());
+
+	if (moveDestination.sameFrame(mover.getPosition()))
+		ev["distanceToTarget"] = Mover::distance2d(moveDestination, mover.getPosition());
+
+	ev["travelled"] = mover.getTravelled();
+	ev["durationMs"] = durationMs;
+	ev["updates"] = mover.getUpdatesSent();
+
+	if (durationMs > 0)
+		ev["averageSpeed"] = mover.getTravelled() * 1000.f / durationMs;
+
+	core.emitEvent("moveDone", ev);
+
+	mode = MODE_IDLE;
+	moveRequestId = "";
+}
+
 JSONSerializationType Companion::snapshot(ClientCore& core) {
 	JSONSerializationType json;
 	json["autoJoin"] = autoJoin;
@@ -200,6 +395,8 @@ JSONSerializationType Companion::snapshot(ClientCore& core) {
 	WorldState* world = zone != nullptr ? zone->getWorld() : nullptr;
 
 	json["leaderName"] = world != nullptr ? world->getLeaderName().toCharArray() : "";
+	json["mode"] = mode == MODE_MOVETO ? "moveTo" : "idle";
+	json["movement"] = mover.snapshot();
 
 	return json;
 }
