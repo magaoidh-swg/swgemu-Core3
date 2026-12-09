@@ -30,6 +30,7 @@ public:
 	void handleUpdateContainmentMessage(Message* pack);
 	void handleClientPermissionsMessage(Message* pack);
 	void handleCmdSceneReady(Message* pack);
+	void handleLogoutMessage(Message* pack);
 	void handleClientCreateCharacterSuccess(Message* pack);
 	void handleClientCreateCharacterFailed(Message* pack);
 	void handleClientRandomNameResponse(Message* pack);

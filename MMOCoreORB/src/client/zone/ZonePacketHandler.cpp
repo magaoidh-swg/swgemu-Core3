@@ -19,6 +19,9 @@ ZonePacketHandler::ZonePacketHandler(const String& s, Zone* z, ClientCore* clien
 
 #define CASE_OPCODE(str) case STRING_HASHCODE(str): what = str
 
+// server/zone/packets/player/LogoutMessage.h writes this CRC literally
+static_assert(STRING_HASHCODE("LogoutMessage") == 0x42FD19DD, "LogoutMessage opcode mismatch");
+
 void ZonePacketHandler::handleMessage(Message* pack) {
 	Locker lock(this);
 
@@ -33,7 +36,11 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 		CASE_OPCODE("CmdSceneReady");
 			handleCmdSceneReady(pack);
 			break;
+		CASE_OPCODE("LogoutMessage");
+			handleLogoutMessage(pack);
+			break;
 		}
+		break;
 	case 2:
 		switch (opcode) {
 		CASE_OPCODE("ClientCreateCharacterSuccess");
@@ -348,6 +355,14 @@ void ZonePacketHandler::handleCmdSceneReady(Message* pack) {
 	info(true) << __FUNCTION__;
 
 	zone->setSceneReady();
+}
+
+void ZonePacketHandler::handleLogoutMessage(Message* pack) {
+	// Sent by the server when a /logout countdown completes (LogoutTask) or
+	// when the player is kicked. The client is expected to disconnect next.
+	info(true) << __FUNCTION__ << ": server says we may log out safely";
+
+	zone->setLogoutReceived();
 }
 
 void ZonePacketHandler::handleClientCreateCharacterSuccess(Message* pack) {

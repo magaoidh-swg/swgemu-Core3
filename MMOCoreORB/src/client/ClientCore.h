@@ -5,6 +5,8 @@
 #ifndef CLIENTCORE_H_
 #define CLIENTCORE_H_
 
+#include <atomic>
+
 #include "system/lang.h"
 #include "server/login/objects/GalaxyList.h"
 
@@ -39,6 +41,9 @@ struct ClientCoreOptions {
 	JSONSerializationType getAsJSON() const;
 	String toString() const;
 	String toStringData() const;
+
+	// True if the resolved action list contains stayConnected
+	bool hasAction(const char* name) const;
 
 private:
 	void loadEnvFile(const String& filename);
@@ -122,6 +127,27 @@ public:
 		}
 		return Core::getIntProperty("Client3.ZoneTimeout", 30);
 	}
+
+	// ===== Stop signalling (SIGTERM / SIGINT) =====
+	// Set by the signal thread started in main() when a long-running session
+	// is requested. stopCount counts signals received: 1 = graceful stop,
+	// 2 = skip the safe logout wait, 3 = exit immediately.
+	static std::atomic<int> stopSignal;
+	static std::atomic<int> stopCount;
+
+	static bool isStopRequested() {
+		return stopCount.load() > 0;
+	}
+
+	static void installStopSignalHandling();
+
+	// ===== Structured events =====
+	/**
+	 * Write one JSON object on its own line to stdout (only when the
+	 * jsonEvents option is set). Never put credentials or session ids in
+	 * the fields.
+	 */
+	void emitEvent(const char* event, const JSONSerializationType& fields = JSONSerializationType::object());
 
 public:
 	ClientCore(const ClientCoreOptions& opts);

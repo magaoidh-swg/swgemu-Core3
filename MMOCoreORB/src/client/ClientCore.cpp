@@ -4,6 +4,11 @@
 
 #include <boost/program_options.hpp>
 #include <fstream>
+#include <iostream>
+#include <cstdio>
+#include <signal.h>
+#include <pthread.h>
+#include <unistd.h>
 #include "engine/util/JSONSerializationType.h"
 #include "client/zone/Zone.h"
 #include "client/zone/managers/object/ObjectManager.h"
@@ -36,6 +41,8 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 		{"saveState", ""},
 		{"loginOnly", false},
 		{"waitAfterZone", 0},
+		{"jsonEvents", false},
+		{"logoutMode", ""},
 		{"actions", JSONSerializationType::array()}
 	};
 
@@ -93,7 +100,9 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 		("options-json", po::value<std::string>(), "Load options from JSON file")
 		("generate-options-json", po::value<std::string>(), "Generate options JSON to file and exit")
 		("env", po::value<std::string>(), "Environment file to load")
-		("wait-after-zone", po::value<int>(), "Seconds to stay connected to zone before shutdown");
+		("wait-after-zone", po::value<int>(), "Seconds to wait before shutdown (runs after logout; use --stay to hold the character in the world)")
+		("json-events", "Write state changes to stdout as one JSON object per line ({\"event\":...})")
+		("logout-mode", po::value<std::string>(), "How logoutCharacter leaves the world: safe (sit + /logout, wait for the server) or disconnect");
 
 	po::variables_map vm;
 	auto parsed = po::command_line_parser(argc, argv).options(desc).allow_unregistered().run();
@@ -171,6 +180,15 @@ ClientCoreOptions::ClientCoreOptions(int argc, char** argv) {
 	if (vm.count("save-state")) config["saveState"] = vm["save-state"].as<std::string>();
 	if (vm.count("login-only")) config["loginOnly"] = true;
 	if (vm.count("wait-after-zone")) config["waitAfterZone"] = vm["wait-after-zone"].as<int>();
+	if (vm.count("json-events")) config["jsonEvents"] = true;
+	if (vm.count("logout-mode")) config["logoutMode"] = vm["logout-mode"].as<std::string>();
+
+	{
+		std::string mode = config["logoutMode"].get<std::string>();
+		if (!mode.empty() && mode != "safe" && mode != "disconnect") {
+			throw Exception("ERROR: logoutMode must be 'safe' or 'disconnect'");
+		}
+	}
 
 	// Store generate filename for later (need to resolve actions first)
 	std::string generateFile = vm.count("generate-options-json") ? vm["generate-options-json"].as<std::string>() : "";
@@ -339,6 +357,25 @@ void ClientCoreOptions::resolveDependencies() {
 	bool hasLogoutCharacter = false;
 	bool needsLogout = false;
 
+	// Top-level characterFirstname / characterOid select the character for an
+	// auto-inserted selectContext. (Before this they were accepted but ignored,
+	// and selectContext fell back to a random character on the account.)
+	JSONSerializationType autoSelect = JSONSerializationType::object();
+	autoSelect["action"] = "selectContext";
+	{
+		std::string firstname = config.value("characterFirstname", std::string());
+		uint64 oid = 0;
+		try {
+			oid = config.value("characterOid", (uint64)0);
+		} catch (...) {
+		}
+
+		if (!firstname.empty()) autoSelect["characterFirstname"] = firstname;
+		if (oid != 0) autoSelect["characterOid"] = oid;
+	}
+	bool autoSelectHasCharacter = autoSelect.contains("characterFirstname") || autoSelect.contains("characterOid");
+	bool wantsStay = hasAction("stayConnected");
+
 	for (int i = 0; i < actions.size(); i++) {
 		ActionBase* action = actions.get(i);
 
@@ -351,13 +388,20 @@ void ClientCoreOptions::resolveDependencies() {
 		if (strcmp(name, "logoutCharacter") == 0) hasLogoutCharacter = true;
 
 		// Track if we need logout
-		if (strcmp(name, "zoneInCharacter") == 0 || strcmp(name, "createCharacter") == 0) {
+		if (strcmp(name, "zoneInCharacter") == 0 || strcmp(name, "createCharacter") == 0 || strcmp(name, "stayConnected") == 0) {
 			needsLogout = true;
 		}
 
 		// Auto-insert selectContext before first action needing target
 		if (action->needsTarget() && !hasSelectContext) {
-			ActionBase* selector = ActionManager::createAction("selectContext");
+			if (wantsStay && !autoSelectHasCharacter && strcmp(name, "createCharacter") != 0) {
+				// Never hold a randomly chosen character in the world
+				throw Exception("ERROR: stayConnected needs an explicit character: set characterFirstname or characterOid (or --character-firstname)");
+			}
+
+			ActionBase* selector = autoSelectHasCharacter
+				? ActionManager::fromJSON("selectContext", autoSelect)
+				: ActionManager::createAction("selectContext");
 			if (selector != nullptr) {
 				final.add(selector);
 				hasSelectContext = true;
@@ -393,6 +437,96 @@ void ClientCoreOptions::resolveDependencies() {
 	}
 
 	actions = final;
+}
+
+bool ClientCoreOptions::hasAction(const char* name) const {
+	for (int i = 0; i < actions.size(); i++) {
+		if (strcmp(actions.get(i)->getName(), name) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+// ===== Stop signalling =====
+
+std::atomic<int> ClientCore::stopSignal(0);
+std::atomic<int> ClientCore::stopCount(0);
+
+static void* stopSignalThreadMain(void* arg) {
+	sigset_t* set = static_cast<sigset_t*>(arg);
+
+	while (true) {
+		int sig = 0;
+
+		if (sigwait(set, &sig) != 0) {
+			continue;
+		}
+
+		ClientCore::stopSignal.store(sig);
+		int count = ++ClientCore::stopCount;
+
+		const char* name = sig == SIGTERM ? "SIGTERM" : (sig == SIGINT ? "SIGINT" : "signal");
+
+		if (count == 1) {
+			fprintf(stderr, "core3client: %s received, logging out (send again to skip the safe logout wait, a third time to exit at once)\n", name);
+		} else if (count == 2) {
+			fprintf(stderr, "core3client: %s received again, disconnecting without waiting\n", name);
+		} else {
+			fprintf(stderr, "core3client: %s received a third time, exiting now\n", name);
+			_exit(128 + sig);
+		}
+	}
+
+	return nullptr;
+}
+
+void ClientCore::installStopSignalHandling() {
+	// Block SIGINT/SIGTERM in this thread before any other thread exists, so
+	// every thread inherits the mask and the signals only reach sigwait()
+	// below. A plain signal handler would interrupt blocking socket reads in
+	// engine3's receive threads and kill the connection we want to log out.
+	static sigset_t set;
+	sigemptyset(&set);
+	sigaddset(&set, SIGINT);
+	sigaddset(&set, SIGTERM);
+
+	pthread_sigmask(SIG_BLOCK, &set, nullptr);
+
+	pthread_t thread;
+	if (pthread_create(&thread, nullptr, stopSignalThreadMain, &set) == 0) {
+		pthread_detach(thread);
+	} else {
+		pthread_sigmask(SIG_UNBLOCK, &set, nullptr);
+		fprintf(stderr, "core3client: could not start signal thread; SIGTERM/SIGINT will not log out cleanly\n");
+	}
+}
+
+// ===== Structured events =====
+
+void ClientCore::emitEvent(const char* event, const JSONSerializationType& fields) {
+	if (!options.get<bool>("/jsonEvents", false)) {
+		return;
+	}
+
+	static Mutex eventMutex;
+
+	JSONSerializationType line = JSONSerializationType::object();
+
+	Time now;
+	line["ts"] = now.getFormattedTimeFull().toCharArray();
+	line["time_msecs"] = now.getMiliTime();
+	line["event"] = event;
+
+	if (fields.is_object()) {
+		for (auto it = fields.begin(); it != fields.end(); ++it) {
+			line[it.key()] = it.value();
+		}
+	}
+
+	Locker locker(&eventMutex);
+	std::cout << line.dump() << std::endl;
 }
 
 void ClientCore::executeActions() {
@@ -455,6 +589,12 @@ void ClientCore::run() {
 	}
 
 	info(true) << "Shutting down...";
+
+	{
+		JSONSerializationType ev;
+		ev["exitCode"] = exit_result;
+		emitEvent("exiting", ev);
+	}
 
 	// Cleanup login session if still connected
 	if (loginSession != nullptr && loginSession->isConnected()) {
@@ -675,6 +815,12 @@ String ClientCoreOptions::toStringData() const {
 int main(int argc, char* argv[]) {
 	try {
 		ClientCoreOptions opts(argc, argv);
+
+		// Long-running sessions turn SIGTERM/SIGINT into a clean logout.
+		// Must run before engine3 starts any thread (see installStopSignalHandling).
+		if (opts.hasAction("stayConnected")) {
+			ClientCore::installStopSignalHandling();
+		}
 
 		StackTrace::setBinaryName("core3client");
 

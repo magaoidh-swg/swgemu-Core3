@@ -5,6 +5,7 @@
 #include "server/zone/packets/zone/ClientIdMessage.h"
 #include "client/zone/managers/objectcontroller/ObjectController.h"
 #include "client/zone/managers/object/ObjectManager.h"
+#include "server/zone/packets/object/ObjectControllerMessage.h"
 
 Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const String& galaxyAddress, uint32 galaxyPort) : Thread(), Mutex("Zone"), Logger("Zone") {
 	clientCore = core;
@@ -23,7 +24,10 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 
 	started = false;
 	sceneReady = false;
+	logoutReceived = false;
+	commandCounter = 0;
 
+	permissionsReceived = false;
 	canLogin = false;
 	canCreateRegularCharacter = false;
 	canCreateJediCharacter = false;
@@ -70,6 +74,7 @@ void Zone::run() {
 			info(true) << "Connected to zone server";
 		} else {
 			error() << "ERROR: Could not connect to zone server";
+			setError("Could not connect to zone server", 3);
 			return;
 		}
 
@@ -88,9 +93,42 @@ void Zone::run() {
 #endif
 
 	} catch (sys::lang::Exception& e) {
+		// Do not exit the process here: a long-running session treats a
+		// failed connect as a dropped connection and retries.
 		error() << "Zone::run() exception: " << e.getMessage();
-		exit(0);
+		setError("Zone::run() exception: " + e.getMessage(), 2);
 	}
+}
+
+bool Zone::sendCommand(const String& command, const UnicodeString& arguments, uint64 targetID) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	uint32 actionCount;
+	{
+		Locker locker(this);
+		actionCount = ++commandCounter;
+	}
+
+	uint32 commandCRC = command.toLowerCase().hashCode();
+
+	// Client -> server ObjControllerMessage, type 0x116 (CommandQueueEnqueue).
+	// The server's parser reads: size(int, the trailing 0 written by the
+	// header), actionCount, actionCRC, targetID, unicode arguments.
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x116);
+	msg->insertInt(actionCount);
+	msg->insertInt(commandCRC);
+	msg->insertLong(targetID);
+	msg->insertUnicode(arguments);
+
+	info(true) << "Sending command '" << command << "' (crc 0x" << hex << commandCRC << ", actionCount " << dec << actionCount << ")";
+
+	client->sendMessage(msg);
+
+	return true;
 }
 
 SceneObject* Zone::getObject(uint64 objid) {
