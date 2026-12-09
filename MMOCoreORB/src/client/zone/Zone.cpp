@@ -5,6 +5,7 @@
 #include "server/zone/packets/zone/ClientIdMessage.h"
 #include "client/zone/managers/objectcontroller/ObjectController.h"
 #include "client/zone/managers/object/ObjectManager.h"
+#include "client/zone/world/WorldState.h"
 #include "server/zone/packets/object/ObjectControllerMessage.h"
 
 Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const String& galaxyAddress, uint32 galaxyPort) : Thread(), Mutex("Zone"), Logger("Zone") {
@@ -18,6 +19,9 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 	objectManager->setZone(this);
 
 	objectController = new ObjectController(this);
+
+	worldState = new WorldState(core);
+	tellSequence = 0;
 
 	client = nullptr;
 	clientThread = nullptr;
@@ -44,6 +48,9 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 Zone::~Zone() {
 	delete objectManager;
 	objectManager = nullptr;
+
+	delete worldState;
+	worldState = nullptr;
 
 	// Cleanup wait conditions
 	for (int i = 0; i < waitConditions.size(); i++) {
@@ -100,17 +107,26 @@ void Zone::run() {
 	}
 }
 
-bool Zone::sendCommand(const String& command, const UnicodeString& arguments, uint64 targetID) {
+// Bound the correlation maps if the server never answers (commands that are
+// not queued, such as chat, get no CommandQueueRemove)
+static const size_t MAX_PENDING = 128;
+
+uint32 Zone::sendCommand(const String& command, const UnicodeString& arguments, uint64 targetID, const String& requestId) {
 	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
 
 	if (creatureID == 0 || client == nullptr || !isConnected()) {
-		return false;
+		return 0;
 	}
 
 	uint32 actionCount;
 	{
 		Locker locker(this);
 		actionCount = ++commandCounter;
+
+		pendingCommands[actionCount] = std::make_pair(command.toLowerCase(), requestId);
+
+		while (pendingCommands.size() > MAX_PENDING)
+			pendingCommands.erase(pendingCommands.begin());
 	}
 
 	uint32 commandCRC = command.toLowerCase().hashCode();
@@ -127,6 +143,87 @@ bool Zone::sendCommand(const String& command, const UnicodeString& arguments, ui
 	info(true) << "Sending command '" << command << "' (crc 0x" << hex << commandCRC << ", actionCount " << dec << actionCount << ")";
 
 	client->sendMessage(msg);
+
+	return actionCount;
+}
+
+bool Zone::takePendingCommand(uint32 actionCount, String& command, String& requestId) {
+	Locker locker(this);
+
+	auto it = pendingCommands.find(actionCount);
+
+	if (it == pendingCommands.end())
+		return false;
+
+	command = it->second.first;
+	requestId = it->second.second;
+	pendingCommands.erase(it);
+
+	return true;
+}
+
+bool Zone::sendTargetUpdate(uint64 targetID) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// The server's TargetUpdateCallback reads size (the header's trailing 0) and the target id
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x126);
+	msg->insertLong(targetID);
+
+	client->sendMessage(msg);
+
+	if (worldState != nullptr)
+		worldState->setSelfTarget(targetID);
+
+	return true;
+}
+
+uint32 Zone::sendTell(const String& recipient, const UnicodeString& message, const String& requestId) {
+	if (client == nullptr || !isConnected()) {
+		return 0;
+	}
+
+	uint32 sequence;
+	{
+		Locker locker(this);
+		sequence = ++tellSequence;
+
+		pendingTells[sequence] = std::make_pair(recipient, requestId);
+
+		while (pendingTells.size() > MAX_PENDING)
+			pendingTells.erase(pendingTells.begin());
+	}
+
+	// ChatInstantMessageToCharacter, as server/zone/packets/chat/ChatInstantMessageToCharacter.h parses it
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x84BB21F7);
+	msg->insertAscii("SWG");
+	msg->insertAscii(""); // galaxy, not checked by the server
+	msg->insertAscii(recipient);
+	msg->insertUnicode(message);
+	msg->insertInt(0);
+	msg->insertInt(sequence);
+
+	client->sendMessage(msg);
+
+	return sequence;
+}
+
+bool Zone::takePendingTell(uint32 sequence, String& recipient, String& requestId) {
+	Locker locker(this);
+
+	auto it = pendingTells.find(sequence);
+
+	if (it == pendingTells.end())
+		return false;
+
+	recipient = it->second.first;
+	requestId = it->second.second;
+	pendingTells.erase(it);
 
 	return true;
 }
