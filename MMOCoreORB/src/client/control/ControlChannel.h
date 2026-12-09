@@ -1,0 +1,81 @@
+/*
+ * ControlChannel.h
+ *
+ * Line-based control of a running client: one JSON object per line on
+ * stdin, answers and results as --json-events lines on stdout.
+ *
+ *   {"cmd":"command","name":"sitserver","target":"leader","args":"","id":"1"}
+ *   {"cmd":"say","text":"hello"}             spatial chat
+ *   {"cmd":"tell","to":"Name","text":"hi"}
+ *   {"cmd":"groupChat","text":"hi group"}
+ *   {"cmd":"target","target":"leader"}       set our look-at target
+ *   {"cmd":"state"} | {"cmd":"setLeader","name":"Name"} | {"cmd":"ping"} | {"cmd":"logout"}
+ *
+ * Everything that reaches the server (command, say, tell, groupChat,
+ * target) goes through one queue, sent no faster than one per
+ * commandIntervalMs, because the server throttles players to about five
+ * commands a second.
+ */
+
+#ifndef CONTROLCHANNEL_H_
+#define CONTROLCHANNEL_H_
+
+#include <deque>
+#include <string>
+
+#include "engine/engine.h"
+#include "engine/util/JSONSerializationType.h"
+
+class ClientCore;
+
+class ControlChannel : public Logger {
+public:
+	static const int PROTOCOL_VERSION = 1;
+
+private:
+	struct Outgoing {
+		String cmd;			// command, say, tell, groupChat, target
+		String name;		// command name, or tell recipient
+		UnicodeString text;	// command arguments or chat text
+		String target;		// target spec, resolved when sent
+		String requestId;
+		int chatType;
+		int mood;
+	};
+
+	Mutex lineMutex;
+	std::deque<std::string> lines;	// filled by the stdin thread
+	bool readerStarted;
+	bool eofSeen;		// stdin closed (guarded by lineMutex)
+	bool eofReported;
+
+	std::deque<Outgoing> queue;
+	uint64 lastSendMs;
+	int commandIntervalMs;
+	int maxQueue;
+
+public:
+	ControlChannel();
+
+	/** Start reading stdin on a background thread and announce the protocol. */
+	void start(ClientCore& core);
+
+	/**
+	 * Handle the lines read so far and send the next queued message if the
+	 * rate limit allows. Call from the session loop, every 50ms or so.
+	 */
+	void poll(ClientCore& core);
+
+private:
+	static void readerMain(ControlChannel* channel);
+
+	void handleLine(ClientCore& core, const std::string& line);
+	void sendNext(ClientCore& core);
+
+	void reply(ClientCore& core, const String& requestId, const String& cmd, bool ok, const String& error = "", const JSONSerializationType& extra = JSONSerializationType::object());
+
+	static UnicodeString fromUtf8(const std::string& text);
+	static String jsonString(const JSONSerializationType& json, const char* key, const String& defaultValue = "");
+};
+
+#endif /* CONTROLCHANNEL_H_ */

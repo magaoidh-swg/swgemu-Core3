@@ -6,6 +6,7 @@
 #include "server/zone/packets/zone/CmdSceneReady.h"
 #include "client/zone/managers/object/ObjectManager.h"
 #include "client/zone/managers/objectcontroller/ObjectController.h"
+#include "client/zone/world/WorldState.h"
 #include "server/zone/packets/charcreation/ClientCreateCharacter.h"
 
 ZonePacketHandler::ZonePacketHandler(const String& s, Zone* z, ClientCore* clientCore) : Logger(s) {
@@ -21,6 +22,18 @@ ZonePacketHandler::ZonePacketHandler(const String& s, Zone* z, ClientCore* clien
 
 // server/zone/packets/player/LogoutMessage.h writes this CRC literally
 static_assert(STRING_HASHCODE("LogoutMessage") == 0x42FD19DD, "LogoutMessage opcode mismatch");
+
+// Opcodes the server writes as literals (server/zone/packets/...)
+static_assert(STRING_HASHCODE("UpdateTransformMessage") == 0x1B24F808, "UpdateTransformMessage opcode mismatch");
+static_assert(STRING_HASHCODE("UpdateTransformWithParentMessage") == 0xC867AB5A, "UpdateTransformWithParentMessage opcode mismatch");
+static_assert(STRING_HASHCODE("UpdatePvpStatusMessage") == 0x08A1C126, "UpdatePvpStatusMessage opcode mismatch");
+static_assert(STRING_HASHCODE("SceneDestroyObject") == 0x4D45D504, "SceneDestroyObject opcode mismatch");
+static_assert(STRING_HASHCODE("SceneEndBaselines") == 0x2C436037, "SceneEndBaselines opcode mismatch");
+static_assert(STRING_HASHCODE("DeltasMessage") == 0x12862153, "DeltasMessage opcode mismatch");
+static_assert(STRING_HASHCODE("ChatRoomMessage") == 0xCD4CE444, "ChatRoomMessage opcode mismatch");
+static_assert(STRING_HASHCODE("ChatRoomList") == 0x70DEB197, "ChatRoomList opcode mismatch");
+static_assert(STRING_HASHCODE("ChatOnSendInstantMessage") == 0x88DBB381, "ChatOnSendInstantMessage opcode mismatch");
+static_assert(STRING_HASHCODE("ChatInstantMessageToClient") == 0x3C565CED, "ChatInstantMessageToClient opcode mismatch");
 
 void ZonePacketHandler::handleMessage(Message* pack) {
 	Locker lock(this);
@@ -47,6 +60,7 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 			handleClientCreateCharacterSuccess(pack);
 			break;
 		CASE_OPCODE("SceneEndBaselines");
+			zone->getWorld()->onEndBaselines(pack->parseLong());
 			break;
 		CASE_OPCODE("ChatPersistentMessageToClient");
 			break;
@@ -57,6 +71,7 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 		CASE_OPCODE("ServerTimeMessage");
 			break;
 		CASE_OPCODE("ChatRoomList");
+			zone->getWorld()->onRoomList(pack);
 			break;
 		}
 		break;
@@ -79,6 +94,10 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 		CASE_OPCODE("ChatOnLeaveRoom");
 			break;
 		CASE_OPCODE("SceneDestroyObject");
+			zone->getWorld()->onDestroy(pack->parseLong());
+			break;
+		CASE_OPCODE("ChatOnSendInstantMessage");
+			handleChatOnSendInstantMessage(pack);
 			break;
 		}
 		break;
@@ -102,6 +121,7 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 			break;
 
 		CASE_OPCODE("UpdatePvpStatusMessage");
+			handleUpdatePvpStatusMessage(pack);
 			break;
 		}
 		break;
@@ -124,12 +144,28 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 			break;
 
 		CASE_OPCODE("DeltasMessage");
+			handleDeltasMessage(pack);
 			break;
 
 		CASE_OPCODE("ChatOnDestroyRoom");
 			break;
 
 		CASE_OPCODE("ChatOnEnteredRoom");
+			break;
+
+		CASE_OPCODE("ChatRoomMessage");
+			handleChatRoomMessage(pack);
+			break;
+		}
+		break;
+	case 8:
+		switch (opcode) {
+		CASE_OPCODE("UpdateTransformMessage");
+			handleUpdateTransformMessage(pack, false);
+			break;
+
+		CASE_OPCODE("UpdateTransformWithParentMessage");
+			handleUpdateTransformMessage(pack, true);
 			break;
 		}
 		break;
@@ -203,6 +239,8 @@ void ZonePacketHandler::handleCmdStartScene(Message* pack) {
 
 	info(true) << "Scene Starting for character OID: " << selfPlayerObjectID;
 
+	zone->getWorld()->onStartScene(selfPlayerObjectID, terrain, x, z, y);
+
 	BaseMessage* msg = new CmdSceneReady();
 	client->sendPacket(msg);
 
@@ -219,6 +257,8 @@ void ZonePacketHandler::handleSceneObjectCreateMessage(Message* pack) {
 	float y = pack->parseFloat();
 
 	uint32 crc = pack->parseInt();
+
+	zone->getWorld()->onCreate(objectID, crc, x, z, y);
 
 	ObjectManager* objectManager = zone->getObjectManager();
 	if (objectManager == nullptr) {
@@ -246,6 +286,13 @@ void ZonePacketHandler::handleBaselineMessage(Message* pack) {
 	uint32 size = pack->parseInt();
 
 	uint16 opcount = pack->parseShort();
+
+	// The world model reads baselines by type tag; it does not need the
+	// template-backed SceneObject below (ObjectManager registers no object
+	// types yet, so getObject() finds nothing).
+	int dataOffset = pack->getOffset();
+	zone->getWorld()->onBaseline(oid, nametype, type, pack);
+	pack->setOffset(dataOffset);
 
 	SceneObject* object = zone->getObject(oid);
 
@@ -282,12 +329,133 @@ void ZonePacketHandler::handleChatInstantMessageToClient(Message* pack) {
 	StringBuffer infoMsg;
 	infoMsg << "instant message from [" << name << "] : " << message.toString();
 	client->info(infoMsg.toString());
+
+	JSONSerializationType ev;
+	ev["from"] = name.toCharArray();
+	ev["text"] = message.toString().toCharArray();
+	core->emitEvent("tell", ev);
+}
+
+void ZonePacketHandler::handleChatOnSendInstantMessage(Message* pack) {
+	uint32 result = pack->parseInt();
+	uint32 sequence = pack->parseInt();
+
+	String recipient, requestId;
+	zone->takePendingTell(sequence, recipient, requestId);
+
+	// ChatManager.idl: IM_SUCCESS 0, IM_OFFLINE / NOAVATAR 4, IM_IGNORED 9, IM_TOOLONG 0x10
+	const char* resultName = "error";
+
+	switch (result) {
+	case 0x00: resultName = "ok"; break;
+	case 0x04: resultName = "offline"; break;
+	case 0x09: resultName = "ignored"; break;
+	case 0x10: resultName = "tooLong"; break;
+	}
+
+	JSONSerializationType ev;
+	ev["sequence"] = sequence;
+	ev["to"] = recipient.toCharArray();
+	ev["ok"] = result == 0;
+	ev["result"] = result;
+	ev["resultName"] = resultName;
+	if (!requestId.isEmpty())
+		ev["id"] = requestId.toCharArray();
+	core->emitEvent("tellResult", ev);
+}
+
+void ZonePacketHandler::handleChatRoomMessage(Message* pack) {
+	String game, galaxy, sender;
+	pack->parseAscii(game);
+	pack->parseAscii(galaxy);
+	pack->parseAscii(sender);
+
+	uint32 roomID = pack->parseInt();
+
+	UnicodeString message;
+	pack->parseUnicode(message);
+
+	String path = zone->getWorld()->getRoomPath(roomID);
+
+	// Group rooms are "SWG.<galaxy>.group.<groupId>.GroupChat" (ChatManager::createGroupRoom)
+	JSONSerializationType ev;
+	ev["roomId"] = roomID;
+	ev["room"] = path.toCharArray();
+	ev["channel"] = path.toLowerCase().indexOf(".group.") != -1 ? "group" : "room";
+	ev["from"] = sender.toCharArray();
+	ev["text"] = message.toString().toCharArray();
+	core->emitEvent("chatRoom", ev);
+}
+
+/**
+ * Read an out-of-band prose package (StringIdChatParameter::addToPacketStream)
+ * as ChatSystemMessage and SpatialChat carry it after an empty text.
+ * Fills stf ("file:key") and the TU/TT/TO parameters as names or text.
+ */
+void ZonePacketHandler::parseProsePackage(Message* pack, JSONSerializationType& ev) {
+	uint32 size = pack->parseInt(); // in 16-bit units
+
+	if (size == 0)
+		return;
+
+	int end = pack->getOffset() + size * 2;
+
+	pack->parseShort(); // padding flag
+	uint8 type = pack->parseByte();
+	pack->parseInt();
+
+	if (type != 1) { // TYPE_STRINGID; waypoints are not decoded
+		pack->setOffset(end);
+		return;
+	}
+
+	String file, key;
+	pack->parseAscii(file);
+	pack->parseInt();
+	pack->parseAscii(key);
+	ev["stf"] = (file + ":" + key).toCharArray();
+
+	const char* names[] = {"tu", "tt", "to"};
+
+	for (int i = 0; i < 3; ++i) {
+		uint64 oid = pack->parseLong();
+		String pfile, pkey;
+		pack->parseAscii(pfile);
+		pack->parseInt();
+		pack->parseAscii(pkey);
+		UnicodeString text;
+		pack->parseUnicode(text);
+
+		String value;
+
+		if (!text.isEmpty())
+			value = text.toString();
+		else if (oid != 0)
+			value = zone->getWorld()->getObjectName(oid);
+		else if (!pkey.isEmpty())
+			value = "@" + pfile + ":" + pkey;
+
+		if (!value.isEmpty())
+			ev[names[i]] = value.toCharArray();
+
+		if (oid != 0)
+			ev[std::string(names[i]) + "Id"] = oid;
+	}
+
+	int di = pack->parseSignedInt();
+	float df = pack->parseFloat();
+
+	if (di != 0)
+		ev["di"] = di;
+
+	if (df != 0)
+		ev["df"] = df;
+
+	pack->setOffset(end);
 }
 
 void ZonePacketHandler::handleChatSystemMessage(Message* pack) {
 	info(true) << __FUNCTION__;
-
-	BaseClient* client = (BaseClient*) pack->getClient();
 
 	uint8 type = pack->parseByte();
 
@@ -304,6 +472,18 @@ void ZonePacketHandler::handleChatSystemMessage(Message* pack) {
 		lines.getStringToken(line);
 		info(true) << "> " << line;
 	}
+
+	JSONSerializationType ev;
+	ev["text"] = message.toString().toCharArray();
+	ev["displayType"] = type;
+
+	if (pack->getOffset() + 4 <= pack->size())
+		parseProsePackage(pack, ev);
+
+	if (ev.contains("stf"))
+		info(true) << "> @" << ev["stf"].get<std::string>().c_str();
+
+	core->emitEvent("systemMessage", ev);
 }
 
 void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
@@ -314,11 +494,143 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 
 	pack->parseInt();
 
-	SceneObject* object = zone->getObject(objectID);
-
-	if (object != nullptr) {
-		// No object controller handling needed
+	switch (header2) {
+	case 0xF4: // SpatialChat
+		handleSpatialChat(pack);
+		break;
+	case 0x117: // CommandQueueRemove
+		handleCommandQueueRemove(pack);
+		break;
+	case 0xCC: // CombatAction
+		handleCombatAction(pack);
+		break;
+	default:
+		break;
 	}
+}
+
+void ZonePacketHandler::handleSpatialChat(Message* pack) {
+	uint64 senderID = pack->parseLong();
+	uint64 chatTargetID = pack->parseLong();
+
+	UnicodeString message;
+	pack->parseUnicode(message);
+
+	uint16 volume = pack->parseShort();
+	uint16 chatType = pack->parseShort();
+	uint16 mood = pack->parseShort();
+	pack->parseByte(); // flags
+	uint8 language = pack->parseByte();
+
+	WorldState* world = zone->getWorld();
+
+	JSONSerializationType ev;
+	ev["fromId"] = senderID;
+	ev["from"] = world->getObjectName(senderID).toCharArray();
+	ev["self"] = senderID == world->getSelfID();
+	ev["targetId"] = chatTargetID;
+	ev["text"] = message.toString().toCharArray();
+	ev["chatType"] = chatType;
+	ev["mood"] = mood;
+	ev["volume"] = volume;
+	ev["language"] = language;
+
+	if (message.isEmpty() && pack->getOffset() + 4 <= pack->size())
+		parseProsePackage(pack, ev);
+
+	core->emitEvent("spatialChat", ev);
+}
+
+void ZonePacketHandler::handleCommandQueueRemove(Message* pack) {
+	uint32 actionCount = pack->parseInt();
+	float timer = pack->parseFloat();
+	uint32 error = pack->parseInt();
+	uint32 detail = pack->parseInt();
+
+	String command, requestId;
+	bool ours = zone->takePendingCommand(actionCount, command, requestId);
+
+	// Error codes as QueueCommand::onFail / onStateFail / onLocomotionFail send them.
+	// Many failures (e.g. not enough HAM, wrong weapon) clear the command with
+	// error 0 and explain it in a system message instead.
+	const char* errorName = "none";
+
+	switch (error) {
+	case 0: errorName = "none"; break;
+	case 1: errorName = "locomotion"; break;	// detail = locomotion
+	case 3: errorName = "invalidTarget"; break;
+	case 4: errorName = "tooFar"; break;
+	case 5: errorName = "invalidState"; break;	// detail = state bit number
+	default: errorName = "error"; break;
+	}
+
+	JSONSerializationType ev;
+	ev["actionCount"] = actionCount;
+	ev["command"] = command.toCharArray();
+	ev["ours"] = ours;
+	if (!requestId.isEmpty())
+		ev["id"] = requestId.toCharArray();
+	ev["ok"] = error == 0;
+	ev["error"] = error;
+	ev["errorName"] = errorName;
+	ev["detail"] = detail;
+	ev["cooldown"] = timer;
+	core->emitEvent("commandResult", ev);
+}
+
+void ZonePacketHandler::handleCombatAction(Message* pack) {
+	uint32 animationCRC = pack->parseInt();
+	uint64 attackerID = pack->parseLong();
+	pack->parseLong(); // weapon
+	pack->parseByte(); // attacker posture
+	pack->parseByte(); // trails
+	pack->parseByte(); // client effect
+
+	uint16 defenders = pack->parseShort();
+	uint64 defenderID = 0;
+	uint8 hit = 0;
+
+	if (defenders > 0) {
+		defenderID = pack->parseLong();
+		pack->parseByte(); // defender posture
+		hit = pack->parseByte();
+	}
+
+	zone->getWorld()->onCombatAction(attackerID, defenderID, hit, animationCRC);
+}
+
+void ZonePacketHandler::handleDeltasMessage(Message* pack) {
+	uint64 oid = pack->parseLong();
+	uint32 nametype = pack->parseInt();
+	uint8 type = pack->parseByte();
+	pack->parseInt(); // size
+
+	zone->getWorld()->onDelta(oid, nametype, type, pack);
+}
+
+void ZonePacketHandler::handleUpdateTransformMessage(Message* pack, bool withParent) {
+	uint64 parentID = withParent ? pack->parseLong() : 0;
+	uint64 objectID = pack->parseLong();
+
+	// Positions are fixed point: 1/4 m in the world, 1/8 m inside a cell
+	float scale = withParent ? 8.f : 4.f;
+
+	float x = pack->parseSignedShort() / scale;
+	float z = pack->parseSignedShort() / scale;
+	float y = pack->parseSignedShort() / scale;
+
+	uint32 counter = pack->parseInt();
+	int speed = pack->parseSignedByte();
+
+	zone->getWorld()->onTransform(objectID, parentID, x, z, y, counter, speed);
+}
+
+void ZonePacketHandler::handleUpdatePvpStatusMessage(Message* pack) {
+	uint32 pvpStatus = pack->parseInt();
+	uint32 faction = pack->parseInt();
+	uint64 objectID = pack->parseLong();
+
+	zone->getWorld()->onPvpStatus(objectID, pvpStatus, faction);
 }
 
 void ZonePacketHandler::handleUpdateContainmentMessage(Message* pack) {
@@ -326,6 +638,8 @@ void ZonePacketHandler::handleUpdateContainmentMessage(Message* pack) {
 	uint64 par = pack->parseLong();
 
 	int type = pack->parseInt();
+
+	zone->getWorld()->onContainment(obj, par, type);
 
 	SceneObject* object = zone->getObject(obj);
 	SceneObject* parent = zone->getObject(par);

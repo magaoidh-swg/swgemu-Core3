@@ -15,6 +15,8 @@
 #include "client/ClientCore.h"
 #include "client/login/LoginSession.h"
 #include "client/zone/Zone.h"
+#include "client/zone/world/WorldState.h"
+#include "client/control/ControlChannel.h"
 
 class StayConnectedAction : public ActionBase {
 	// Configuration
@@ -33,6 +35,10 @@ class StayConnectedAction : public ActionBase {
 	int reconnects;
 	uint64 heldMs;
 
+	// stdin control (--control-stdin). Never deleted: its reader thread
+	// blocks on stdin for the life of the process.
+	ControlChannel* control;
+
 public:
 	StayConnectedAction() :
 		seconds(0),
@@ -45,7 +51,8 @@ public:
 		logoutMode("safe"),
 		skipped(false),
 		reconnects(0),
-		heldMs(0) {
+		heldMs(0),
+		control(nullptr) {
 		setLogLevel(Logger::INFO);
 		setLoggingName("StayConnected");
 	}
@@ -161,6 +168,11 @@ public:
 		ev["logoutMode"] = mode.toCharArray();
 		core.emitEvent("holding", ev);
 
+		if (core.options.get<bool>("/controlStdin", false) && control == nullptr) {
+			control = new ControlChannel();
+			control->start(core);
+		}
+
 		while (!ClientCore::isStopRequested()) {
 			if (seconds > 0 && start.miliDifference() >= (uint64) seconds * 1000) {
 				info() << "Hold time reached";
@@ -211,7 +223,17 @@ public:
 				core.emitEvent("heartbeat", hb);
 			}
 
-			Thread::sleep(250);
+			// World events and control commands; both rate-limit themselves
+			WorldState* world = core.zone->getWorld();
+			if (world != nullptr) {
+				world->tick();
+			}
+
+			if (control != nullptr) {
+				control->poll(core);
+			}
+
+			Thread::sleep(50);
 		}
 
 		heldMs = start.miliDifference();
@@ -221,7 +243,7 @@ public:
 			info() << "Stop requested (signal " << sig << ") after " << (heldMs / 1000) << "s";
 
 			JSONSerializationType sev;
-			sev["signal"] = sig == SIGTERM ? "SIGTERM" : (sig == SIGINT ? "SIGINT" : "unknown");
+			sev["signal"] = sig == SIGTERM ? "SIGTERM" : (sig == SIGINT ? "SIGINT" : (sig == 0 ? "control" : "unknown"));
 			sev["heldSeconds"] = heldMs / 1000;
 			core.emitEvent("stopRequested", sev);
 		}
