@@ -44,6 +44,7 @@ public:
 		DIRTY_PERFORMANCE = 1 << 12,
 		DIRTY_SPEED = 1 << 13,
 		DIRTY_WEAPON = 1 << 14,
+		DIRTY_MOUNT = 1 << 15,
 	};
 
 	uint64 objectID;
@@ -68,6 +69,7 @@ public:
 	uint64 inviteCounter;	// rises with every invite, so a second one from the same player shows
 	uint64 targetID;
 	uint64 weaponID;
+	uint64 creatureLink;	// CREO 3: owner of a vehicle or pet mount, 0 otherwise
 	int ham[9];
 	int maxHam[9];
 	int wounds[9];
@@ -104,6 +106,14 @@ public:
 	bool hasPvp;
 	uint32 pvpStatus;
 	uint32 faction;
+
+	// Intangible baseline 3 (control devices). status 1 = called into the world.
+	bool hasItno;
+	uint32 itnoStatus;
+
+	// mounted event bookkeeping: -1 until first seen
+	int mountAnnounced;
+	uint64 announcedVehicle;
 
 	// Event bookkeeping
 	bool baselinesDone;	// SceneEndBaselines seen
@@ -207,6 +217,11 @@ class WorldState : public Mutex, public Logger {
 	bool inventoryDirty;
 	String lastPerformanceKey;
 	std::vector<std::pair<uint64, String>> removedCreatures;
+
+	// Last "@pet/..." system message, so a call/store can explain a refusal
+	String lastPetMessage;
+	uint64 lastPetMessageMs;
+	String lastVehicleKey;
 
 	// Settings (top-level option "world")
 	bool eventsEnabled;
@@ -337,6 +352,58 @@ public:
 	/** Remember a "@group:..." system message, e.g. "group:disbanded". */
 	void onGroupMessage(const String& stf);
 
+	/** Remember a system message. "@pet/..." is kept for vehicle call/store. */
+	void onSystemMessage(const String& stf);
+
+	/** The last "@pet/..." system message at or after sinceMs, empty if none. */
+	String getPetMessageSince(uint64 sinceMs);
+
+	/**
+	 * Riding a vehicle or creature mount: CREO state RIDINGMOUNT, posture
+	 * driving/riding, or slotted into another creature at arrangement 4
+	 * (PlayerArrangement::RIDER). One slot, one rider.
+	 */
+	bool isRiding(uint64 oid);
+
+	/** True when we are inside a cell and not riding. Vehicles cannot be called there. */
+	bool isIndoors(uint64 oid);
+
+	/**
+	 * Run speed the server's speed check allows for this rider: the mount's
+	 * CREO 4 run speed times its multiplier, or the rider's own if that is
+	 * already higher (mount updates the rider's run speed). 0 if unknown.
+	 */
+	float mountRunSpeed(uint64 riderOid);
+
+	/**
+	 * Our datapad vehicle. haveDevice is false when the datapad has no
+	 * vehicle control device. called means the device status is 1 or the
+	 * vehicle creature is in the world. speed is metres per second.
+	 */
+	struct VehicleView {
+		bool haveDevice;
+		uint64 deviceId;
+		String name;
+		String templatePath;
+		bool called;
+		uint64 vehicleId;
+		bool mounted;
+		float speed;
+		bool indoors;
+		bool inCombat;
+
+		VehicleView() : haveDevice(false), deviceId(0), called(false), vehicleId(0), mounted(false), speed(0), indoors(false), inCombat(false) {
+		}
+	};
+
+	bool getOwnVehicle(VehicleView& view);
+
+	/**
+	 * A vehicle control device in our datapad. spec empty = the one that is
+	 * called, else the first. Otherwise an id or a name / template substring.
+	 */
+	bool resolveVehicleDevice(const String& spec, uint64& deviceId, String& error);
+
 	/** The last group system message at or after sinceMs, empty if none. */
 	String getGroupMessageSince(uint64 sinceMs);
 
@@ -376,12 +443,14 @@ private:
 	void parseCreo6(WorldObject& obj, Message* pack);
 	void parseGroup6(uint64 oid, Message* pack);
 	bool applyCreo3Delta(WorldObject& obj, uint16 index, Message* pack);
+	bool applyItno3Delta(WorldObject& obj, uint16 index, Message* pack);
 	bool applyCreo4Delta(WorldObject& obj, uint16 index, Message* pack);
 	bool applyCreo6Delta(WorldObject& obj, uint16 index, Message* pack);
 	bool applyGroup6Delta(uint16 index, Message* pack);
 
 	void parseCreo4(WorldObject& obj, Message* pack);
 	void parseTangibleName(WorldObject& obj, Message* pack);
+	void parseItno3(WorldObject& obj, Message* pack);
 
 	bool isBelongingLocked(const WorldObject& obj) const;
 	bool chainTouchesSelf(uint64 parent) const;
@@ -401,6 +470,16 @@ private:
 	void applyTransformLocked(WorldObject& obj, uint64 parentOid, float x, float z, float y, uint32 counter, int speed);
 	void fillPositionLocked(const WorldObject& obj, ObjectPosition& pos);
 	bool isTrackedLocked(const WorldObject& obj, uint64 leaderID);
+
+	bool isRidingLocked(const WorldObject& obj) const;
+	bool isMountParentLocked(uint64 parentId) const;
+	bool isVehicleDeviceLocked(const WorldObject& obj) const;
+	uint64 findLinkedVehicleLocked(uint64 ownerId) const;
+	void fillVehicleViewLocked(VehicleView& view) const;
+	JSONSerializationType vehicleStateJSON() const;
+	String vehicleStateKeyLocked() const;
+	void appendMountFields(JSONSerializationType& json, const WorldObject& obj) const;
+	void queueMountTransition(WorldObject& obj, uint64 leaderID, std::vector<std::pair<std::string, JSONSerializationType>>& out);
 
 	JSONSerializationType objectJSON(const WorldObject& obj, bool full);
 	JSONSerializationType selfJSON(const WorldObject& obj);

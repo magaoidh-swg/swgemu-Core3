@@ -284,6 +284,21 @@ bool Zone::sendTeleportAck(uint32 moveCount) {
 	return true;
 }
 
+bool Zone::sendObjectMenuSelect(uint64 objectID, uint8 radialID) {
+	if (objectID == 0 || client == nullptr || !isConnected())
+		return false;
+
+	// ObjectMenuSelectCallback reads a long and a byte after the opcode.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x7CA18726);
+	msg->insertLong(objectID);
+	msg->insertByte(radialID);
+
+	client->sendMessage(msg);
+	return true;
+}
+
 SceneObject* Zone::getObject(uint64 objid) {
 	if (objectManager == nullptr)
 		return nullptr;

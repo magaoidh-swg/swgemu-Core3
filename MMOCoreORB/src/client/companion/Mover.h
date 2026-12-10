@@ -28,6 +28,10 @@
  * carry their z: copied from the leader's observed positions when following,
  * or given (else kept) by moveTo.
  *
+ * A mounted player is still moved with DataTransform in world coordinates
+ * (cell id 0), at the vehicle's run speed. DataTransformWithParent while
+ * riding makes the server dismount. The world model reports that as cell 0.
+ *
  * Inside a building every cell shares the building's frame, so we can walk
  * straight between points of different cells; the cell id switches when a
  * waypoint in the new cell is reached. Going in or out of a building changes

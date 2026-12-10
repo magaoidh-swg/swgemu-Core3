@@ -28,6 +28,11 @@
  *   engagementStopped   reason (leaderPeace, targetDead, targetLost,
  *                       incapacitated, dead, playerTarget, disabled, peace,
  *                       retarget), targetId, leaderId
+ *   vehicleFollow       action (call, mount, riding, dismount, store, stored,
+ *                       blocked, leftBehind), reason (leaderMounted,
+ *                       leaderDismounted, noVehicle, indoors, combat,
+ *                       cannotCall, timeout, cannotMount, leftBehind),
+ *                       deviceId, vehicleId, mounted, speed, distance?
  *
  * Ability results are abilityResult events (name, ok, error, errorName,
  * detail, cooldown, actionCount, id). id is "assist" for the rotation and
@@ -106,6 +111,15 @@ Companion::Companion(ClientCore& core) : Logger("Companion"), mover(core) {
 	followDistance = core.options.get<float>("/companion/followDistance", 3.f);
 	followFarDistance = core.options.get<float>("/companion/followFarDistance", 40.f);
 	followOnJoin = core.options.get<bool>("/companion/followOnJoin", false);
+	mountWithLeader = core.options.get<bool>("/companion/mountWithLeader", true);
+	mountPhase = MOUNT_IDLE;
+	mountActionMs = 0;
+	leftBehindReported = false;
+	autoVehicle = false;
+	holdForVehicle = false;
+	returnToVehicle = false;
+	mountAttempts = 0;
+	pendingMountId = 0;
 
 	if (followDistance < 0.5f)
 		followDistance = 0.5f;
@@ -152,15 +166,49 @@ void Companion::tick(ClientCore& core) {
 		abilityWaiting = false;
 		holdFire = false;
 		assistDestinationValid = false;
+		mountPhase = MOUNT_IDLE;
+		autoVehicle = false;
+		holdForVehicle = false;
+		returnToVehicle = false;
+		mountAttempts = 0;
+		pendingMountId = 0;
+		leftBehindReported = false;
+		mountBlockReason = "";
 	}
 
 	WorldState::CombatView selfView;
+	world->getCombatView(world->getSelfID(), selfView);
 
-	if (world->getCombatView(world->getSelfID(), selfView) && selfView.effectiveRunSpeed > 0.5f)
-		mover.setRunSpeed(selfView.effectiveRunSpeed);
+	float run = selfView.effectiveRunSpeed;
+	float mountedSpeed = world->mountRunSpeed(world->getSelfID());
+
+	if (mountedSpeed > run)
+		run = mountedSpeed;
+
+	if (run > 0.5f)
+		mover.setRunSpeed(run);
+
+	std::vector<CommandNote> notes;
+	world->takeCommandNotes(notes);
+
+	if (pendingMountId != 0) {
+		if (world->isRiding(world->getSelfID())) {
+			pendingMountId = 0;
+		} else {
+			uint8 posture = world->getSelfPosture();
+
+			if (posture != 0 && posture != 10 && posture != 11) {
+				if (now - standRequestedMs >= STAND_RETRY_MS && sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
+					standRequestedMs = now;
+			} else if (sendGameCommand(core, zone, "mount", UnicodeString(""), String::valueOf(pendingMountId), pendingMountRequest, "mount")) {
+				pendingMountId = 0;
+			}
+		}
+	}
 
 	tickGroup(core, zone, world, now);
-	tickAssist(core, zone, world, now);
+	tickMount(core, zone, world, now, notes);
+	tickAssist(core, zone, world, now, notes);
 	tickMovement(core, zone, world, now);
 }
 
@@ -288,15 +336,17 @@ void Companion::handleInvite(ClientCore& core, Zone* zone, WorldState* world, ui
 // ===== Movement =====
 
 void Companion::tickMovement(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
-	if (mover.hasPath()) {
+	if (mover.hasPath() || holdForVehicle) {
 		uint8 posture = world->getSelfPosture();
+		bool ridingPosture = posture == 10 || posture == 11;
 
-		// Move only upright. Sitting, crouched, prone, lying or knocked down:
-		// stand first. Incapacitated or dead: wait.
-		if (posture != 0) {
+		// Move upright, or while driving / riding. Sitting, crouched, prone,
+		// lying or knocked down: stand first. Incapacitated or dead: wait.
+		// Calling a vehicle: hold still so it spawns under us and we can mount.
+		if (holdForVehicle || (posture != 0 && !ridingPosture)) {
 			mover.setHold(true);
 
-			if ((posture == 1 || posture == 2 || posture == 7 || posture == 8 || posture == 12) && now - standRequestedMs >= STAND_RETRY_MS) {
+			if (!holdForVehicle && (posture == 1 || posture == 2 || posture == 7 || posture == 8 || posture == 12) && now - standRequestedMs >= STAND_RETRY_MS) {
 				if (sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
 					standRequestedMs = now;
 			}
@@ -305,7 +355,7 @@ void Companion::tickMovement(ClientCore& core, Zone* zone, WorldState* world, ui
 		}
 	}
 
-	if (mode == MODE_FOLLOW && !assistDriving)
+	if (mode == MODE_FOLLOW && !assistDriving && !returnToVehicle)
 		tickFollow(core, world, now);
 
 	Mover::TickResult result = mover.tick(core, now);
@@ -506,6 +556,9 @@ bool Companion::follow(ClientCore& core, const JSONSerializationType& request, c
 
 	if (request.contains("distance") && request["distance"].is_number())
 		followDistance = Math::max(0.5f, request["distance"].get<float>());
+
+	if (request.contains("mount") && request["mount"].is_boolean())
+		mountWithLeader = request["mount"].get<bool>();
 
 	String spec = request.contains("target") && request["target"].is_string() ? String(request["target"].get<std::string>().c_str()).trim() : String("leader");
 	bool leader = spec.isEmpty() || spec == "leader";
@@ -773,6 +826,11 @@ void Companion::notePeace() {
 	holdFire = true;
 }
 
+void Companion::mountWhenReady(uint64 vehicleId, const String& requestId) {
+	pendingMountId = vehicleId;
+	pendingMountRequest = requestId;
+}
+
 float Companion::assistStopRange(const WorldState::CombatView& self) const {
 	float weapon = self.weaponMaxRange;
 	float stop = 3.f;
@@ -780,8 +838,10 @@ float Companion::assistStopRange(const WorldState::CombatView& self) const {
 	if (weapon > 1.f) {
 		stop = self.weaponIdealRange > 1.f ? self.weaponIdealRange : Math::max(0.5f, weapon - 0.5f);
 
-		if (stop > weapon - 0.25f)
-			stop = Math::max(0.5f, weapon - 0.25f);
+		// Stay a metre inside max. Stopping on the weapon's max range misses
+		// once positions are truncated to the transform's 1/4 m.
+		if (stop > weapon - 1.f)
+			stop = Math::max(0.5f, weapon - 1.f);
 	}
 
 	if (assistRange > 0.f) {
@@ -827,11 +887,8 @@ void Companion::stopEngagement(ClientCore& core, Zone* zone, const char* reason,
 	core.emitEvent("engagementStopped", ev);
 }
 
-void Companion::tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now) {
+void Companion::tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now, const std::vector<CommandNote>& notes) {
 	assistDriving = false;
-
-	std::vector<CommandNote> notes;
-	world->takeCommandNotes(notes);
 
 	if (!assistEnabled) {
 		if (engaged)
@@ -1028,10 +1085,319 @@ void Companion::tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint
 	}
 }
 
+const char* Companion::mountPhaseName() const {
+	switch (mountPhase) {
+	case MOUNT_CALLING: return "calling";
+	case MOUNT_MOUNTING: return "mounting";
+	case MOUNT_RIDING: return "riding";
+	case MOUNT_DISMOUNTING: return "dismounting";
+	case MOUNT_STORING: return "storing";
+	case MOUNT_BLOCKED: return "blocked";
+	default: return "idle";
+	}
+}
+
+void Companion::emitVehicleFollow(ClientCore& core, const char* action, const char* reason, const WorldState::VehicleView& self, float distance) {
+	JSONSerializationType ev;
+	ev["action"] = action;
+	ev["reason"] = reason;
+	ev["deviceId"] = self.deviceId;
+	ev["vehicleId"] = self.vehicleId;
+	ev["mounted"] = self.mounted;
+	ev["speed"] = self.speed;
+
+	if (distance >= 0.f)
+		ev["distance"] = distance;
+
+	core.emitEvent("vehicleFollow", ev);
+}
+
+void Companion::tickMount(ClientCore& core, Zone* zone, WorldState* world, uint64 now, const std::vector<CommandNote>& notes) {
+	holdForVehicle = false;
+
+	if (!mountWithLeader) {
+		autoVehicle = false;
+		mountPhase = MOUNT_IDLE;
+		return;
+	}
+
+	const uint8 RADIAL_GENERATE = 60;
+	const uint8 RADIAL_STORE = 61;
+	const uint64 MOUNT_COOLDOWN_MS = 2200;
+	const uint64 CALL_TIMEOUT_MS = 20000;
+
+	WorldState::VehicleView self;
+	world->getOwnVehicle(self);
+
+	uint64 leaderID = followLeader ? world->getLeaderID() : 0;
+	bool leaderMounted = leaderID != 0 && world->isRiding(leaderID);
+	bool following = mode == MODE_FOLLOW && followLeader;
+
+	bool sawMountResult = false;
+	bool mountFailed = false;
+
+	for (const CommandNote& note : notes) {
+		if (note.command != "mount")
+			continue;
+
+		sawMountResult = true;
+
+		if (!note.ok && mountPhase == MOUNT_MOUNTING) {
+			mountFailed = true;
+			++mountAttempts;
+		}
+	}
+
+	auto blocked = [&](const char* reason) {
+		if (mountPhase != MOUNT_BLOCKED || mountBlockReason != reason)
+			emitVehicleFollow(core, "blocked", reason, self, -1.f);
+
+		mountPhase = MOUNT_BLOCKED;
+		mountBlockReason = reason;
+		holdForVehicle = false;
+	};
+
+	if (mountPhase == MOUNT_BLOCKED) {
+		bool cleared = false;
+
+		if (mountBlockReason == "combat" && !self.inCombat)
+			cleared = true;
+		else if (mountBlockReason == "indoors" && !self.indoors)
+			cleared = true;
+		else if (!leaderMounted)
+			cleared = true;
+
+		if (cleared) {
+			mountPhase = MOUNT_IDLE;
+			mountBlockReason = "";
+			mountAttempts = 0;
+		}
+	}
+
+	if (following && leaderMounted && mover.isPositionKnown()) {
+		ObjectPosition leaderPos;
+
+		if (world->getPosition(leaderID, leaderPos) && leaderPos.sameFrame(mover.getPosition())) {
+			float distance = Mover::distance2d(leaderPos, mover.getPosition());
+
+			if (!self.mounted && distance > followFarDistance && !leftBehindReported) {
+				emitVehicleFollow(core, "leftBehind", "leftBehind", self, distance);
+				leftBehindReported = true;
+			} else if (self.mounted || distance < followFarDistance * 0.5f) {
+				leftBehindReported = false;
+			}
+		}
+	}
+
+	if (leaderMounted && self.mounted)
+		autoVehicle = true;
+
+	bool manage = following || autoVehicle;
+
+	if (!manage) {
+		if (!self.mounted && self.vehicleId == 0 && !self.called)
+			mountPhase = MOUNT_IDLE;
+
+		return;
+	}
+
+	if (leaderMounted) {
+		if (self.mounted) {
+			holdForVehicle = false;
+
+			if (mountPhase != MOUNT_RIDING) {
+				returnToVehicle = false;
+				mover.clearPath();
+
+				if (mode == MODE_FOLLOW) {
+					mover.setStopOnArrival(false);
+					mover.setStopShort(followDistance);
+				}
+
+				emitVehicleFollow(core, "riding", "leaderMounted", self, -1.f);
+				mountPhase = MOUNT_RIDING;
+				mountAttempts = 0;
+			}
+
+			return;
+		}
+
+		if (mountPhase == MOUNT_BLOCKED)
+			return;
+
+		if (!self.haveDevice && self.vehicleId == 0) {
+			blocked("noVehicle");
+			return;
+		}
+
+		if (self.indoors) {
+			blocked("indoors");
+			return;
+		}
+
+		if (self.inCombat) {
+			blocked("combat");
+			return;
+		}
+
+		if (self.vehicleId == 0) {
+			String pet = world->getPetMessageSince(mountActionMs);
+
+			if (mountPhase == MOUNT_CALLING && (pet.indexOf("cant_call") != -1 || pet.indexOf("has_max") != -1)) {
+				blocked("cannotCall");
+				return;
+			}
+
+			if (mountPhase == MOUNT_CALLING && now - mountActionMs >= CALL_TIMEOUT_MS) {
+				blocked("timeout");
+				return;
+			}
+
+			// Status can flip to called before the creature baselines arrive.
+			if (mountPhase != MOUNT_CALLING && !self.called) {
+				if (self.deviceId != 0 && zone->sendObjectMenuSelect(self.deviceId, RADIAL_GENERATE)) {
+					mountPhase = MOUNT_CALLING;
+					mountActionMs = now;
+					autoVehicle = true;
+					emitVehicleFollow(core, "call", "leaderMounted", self, -1.f);
+				}
+			}
+
+			holdForVehicle = mountPhase == MOUNT_CALLING;
+			return;
+		}
+
+		float gap = 0.f;
+		bool close = true;
+
+		if (mover.isPositionKnown()) {
+			ObjectPosition vehiclePos;
+
+			if (world->getPosition(self.vehicleId, vehiclePos) && vehiclePos.sameFrame(mover.getPosition())) {
+				gap = Mover::distance2d(vehiclePos, mover.getPosition());
+				close = gap <= 6.f;
+			}
+		}
+
+		if (!close) {
+			holdForVehicle = false;
+
+			if (!returnToVehicle) {
+				ObjectPosition vehiclePos;
+
+				if (world->getPosition(self.vehicleId, vehiclePos)) {
+					std::deque<Mover::Waypoint> path;
+					path.push_back(Mover::Waypoint(vehiclePos));
+					mover.setPath(path, 0, 1.f);
+					returnToVehicle = true;
+				}
+			}
+
+			return;
+		}
+
+		if (returnToVehicle) {
+			returnToVehicle = false;
+			mover.clearPath();
+
+			if (mode == MODE_FOLLOW) {
+				mover.setStopOnArrival(false);
+				mover.setStopShort(followDistance);
+			}
+		}
+
+		// A second /mount while the first one succeeded dismounts. Wait for the
+		// state bit unless the command failed or never answered.
+		bool waiting = mountPhase == MOUNT_MOUNTING && !mountFailed && !sawMountResult && now - mountActionMs < 8000;
+
+		if (waiting) {
+			holdForVehicle = true;
+			return;
+		}
+
+		uint8 posture = world->getSelfPosture();
+
+		if (posture != 0 && posture != 10 && posture != 11) {
+			if (now - standRequestedMs >= STAND_RETRY_MS && sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
+				standRequestedMs = now;
+
+			holdForVehicle = true;
+			return;
+		}
+
+		if (mountAttempts >= 3) {
+			blocked("cannotMount");
+			return;
+		}
+
+		bool due = mountPhase != MOUNT_MOUNTING || mountFailed || now - mountActionMs >= 8000;
+
+		if (due && (mountPhase != MOUNT_MOUNTING || now - mountActionMs >= MOUNT_COOLDOWN_MS)) {
+			if (sendGameCommand(core, zone, "mount", UnicodeString(""), String::valueOf(self.vehicleId), "companion", "mount")) {
+				mountPhase = MOUNT_MOUNTING;
+				mountActionMs = now;
+				autoVehicle = true;
+				emitVehicleFollow(core, "mount", "leaderMounted", self, gap);
+			}
+		}
+
+		holdForVehicle = true;
+		return;
+	}
+
+	// Leader is on foot. Put away a vehicle we took out to follow.
+	leftBehindReported = false;
+
+	if (!autoVehicle) {
+		if (mountPhase != MOUNT_BLOCKED)
+			mountPhase = MOUNT_IDLE;
+
+		return;
+	}
+
+	if (self.mounted) {
+		if (mountPhase != MOUNT_DISMOUNTING || now - mountActionMs >= MOUNT_COOLDOWN_MS) {
+			if (sendGameCommand(core, zone, "dismount", UnicodeString(""), "", "companion", "dismount")) {
+				mountPhase = MOUNT_DISMOUNTING;
+				mountActionMs = now;
+				emitVehicleFollow(core, "dismount", "leaderDismounted", self, -1.f);
+			}
+		}
+
+		return;
+	}
+
+	if (mountPhase == MOUNT_DISMOUNTING && now - mountActionMs < MOUNT_COOLDOWN_MS)
+		return;
+
+	if (self.called || self.vehicleId != 0) {
+		if (self.deviceId != 0 && (mountPhase != MOUNT_STORING || now - mountActionMs >= 3000)) {
+			if (zone->sendObjectMenuSelect(self.deviceId, RADIAL_STORE)) {
+				mountPhase = MOUNT_STORING;
+				mountActionMs = now;
+				emitVehicleFollow(core, "store", "leaderDismounted", self, -1.f);
+			}
+		}
+
+		return;
+	}
+
+	if (mountPhase != MOUNT_IDLE) {
+		emitVehicleFollow(core, "stored", "leaderDismounted", self, -1.f);
+		mountPhase = MOUNT_IDLE;
+		mountBlockReason = "";
+		mountAttempts = 0;
+	}
+
+	autoVehicle = false;
+}
+
 JSONSerializationType Companion::snapshot(ClientCore& core) {
 	JSONSerializationType json;
 	json["autoJoin"] = autoJoin;
 	json["assist"] = assistEnabled;
+	json["mountWithLeader"] = mountWithLeader;
+	json["mountPhase"] = mountPhaseName();
 
 	if (assistEnabled) {
 		JSONSerializationType assist;

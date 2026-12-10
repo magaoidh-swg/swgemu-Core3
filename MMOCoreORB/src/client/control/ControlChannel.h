@@ -20,6 +20,12 @@
  *   {"cmd":"assist","on":true,"range":5,"rotation":[{"name":"attack","minIntervalMs":1000}]}
  *   {"cmd":"attack","target":"123","name":"attack"}
  *   {"cmd":"peace"}
+ *   {"cmd":"callVehicle"}                        radial 60 on the datapad vehicle device
+ *   {"cmd":"callVehicle","item":"swoop"}         item is an id or a name substring
+ *   {"cmd":"storeVehicle"}                       radial 61
+ *   {"cmd":"mount"}                              /mount the vehicle that is out
+ *   {"cmd":"mount","target":"123"}
+ *   {"cmd":"dismount"}
  *
  * Everything that reaches the server (command, say, tell, groupChat,
  * target, leaveGroup, equip, unequip, attack, peace, and the companion's
@@ -42,7 +48,7 @@ class Companion;
 
 class ControlChannel : public Logger {
 public:
-	static const int PROTOCOL_VERSION = 2;
+	static const int PROTOCOL_VERSION = 3;
 
 private:
 	struct Outgoing {

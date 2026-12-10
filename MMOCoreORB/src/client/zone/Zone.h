@@ -274,6 +274,13 @@ public:
 	bool sendTeleportAck(uint32 moveCount);
 
 	/**
+	 * Radial selection (opcode 0x7CA18726). Vehicle generate is 60 and
+	 * store is 61 (RadialOptions::VEHICLE_GENERATE / VEHICLE_STORE; the
+	 * comment on PET_STORE in that header is one high).
+	 */
+	bool sendObjectMenuSelect(uint64 objectID, uint8 radialID);
+
+	/**
 	 * Milliseconds since the last datagram from the zone server, or 0 if
 	 * the client is not created yet.
 	 */
