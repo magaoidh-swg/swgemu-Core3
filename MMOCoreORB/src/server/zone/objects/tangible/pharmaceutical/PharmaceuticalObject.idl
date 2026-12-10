@@ -42,6 +42,10 @@ class PharmaceuticalObject extends TangibleObject {
 		return medicineUseRequired;
 	}
 
+	public void setMedicineUseRequired(int value) {
+		medicineUseRequired = value;
+	}
+
 	@dirty
 	public abstract float getRange(CreatureObject creature = null) {
 		return 5;

@@ -263,4 +263,41 @@ class ArmorObject extends WearableObject {
 	public void setHitLocation(unsigned byte h) {
 		hitLocation = h;
 	}
+
+	// Screenplay setters for fields that already had no public write. No new members.
+	public void setSpecialResists(int value) {
+		specialResists = value;
+	}
+
+	@read
+	public int getSpecialResists() {
+		return specialResists;
+	}
+
+	public void setVulnerabilities(int value) {
+		vulnerabilites = value;
+	}
+
+	@read
+	public int getVulnerabilities() {
+		return vulnerabilites;
+	}
+
+	public void setBaseProtection(float value) {
+		baseProtection = value;
+	}
+
+	@read
+	public float getBaseProtection() {
+		return baseProtection;
+	}
+
+	public void setSpecialProtection(float value) {
+		specialProtection = value;
+	}
+
+	@read
+	public float getSpecialProtection() {
+		return specialProtection;
+	}
 }

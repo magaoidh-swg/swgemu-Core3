@@ -145,6 +145,18 @@ class RangedStimPack extends StimPack {
 		return rangeMod;
 	}
 
+	public void setRange(float value) {
+		range = value;
+	}
+
+	public void setArea(float value) {
+		area = value;
+	}
+
+	public void setRangeMod(float value) {
+		rangeMod = value;
+	}
+
 	@dirty
 	public boolean isRangedStimPack() {
 		return true;

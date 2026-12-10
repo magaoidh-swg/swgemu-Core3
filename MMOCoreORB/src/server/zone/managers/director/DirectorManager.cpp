@@ -18,6 +18,10 @@
 #include "server/zone/objects/player/LuaPlayerObject.h"
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/tangible/LuaTangibleObject.h"
+#include "server/zone/objects/tangible/weapon/LuaWeaponObject.h"
+#include "server/zone/objects/tangible/wearables/LuaArmorObject.h"
+#include "server/zone/objects/tangible/pharmaceutical/LuaPharmaceuticalObject.h"
+#include "server/zone/managers/group/GroupManager.h"
 #include "server/zone/objects/region/LuaCityRegion.h"
 #include "server/zone/packets/cell/UpdateCellPermissionsMessage.h"
 #include "server/zone/managers/structure/tasks/DestroyStructureTask.h"
@@ -450,6 +454,8 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("getRandomNumber", getRandomNumber);
 	luaEngine->registerFunction("getHashCode", getHashCode);
 	luaEngine->registerFunction("forcePeace", forcePeace);
+	luaEngine->registerFunction("forceGroupJoin", forceGroupJoin);
+	luaEngine->registerFunction("forceGroupLeave", forceGroupLeave);
 	luaEngine->registerFunction("readSharedMemory", readSharedMemory);
 	luaEngine->registerFunction("writeSharedMemory", writeSharedMemory);
 	luaEngine->registerFunction("deleteSharedMemory", deleteSharedMemory);
@@ -888,6 +894,9 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	Luna<LuaAiAgent>::Register(luaEngine->getLuaState());
 	Luna<LuaActiveArea>::Register(luaEngine->getLuaState());
 	Luna<LuaTangibleObject>::Register(luaEngine->getLuaState());
+	Luna<LuaWeaponObject>::Register(luaEngine->getLuaState());
+	Luna<LuaArmorObject>::Register(luaEngine->getLuaState());
+	Luna<LuaPharmaceuticalObject>::Register(luaEngine->getLuaState());
 	Luna<LuaSuiManager>::Register(luaEngine->getLuaState());
 	Luna<LuaSuiBox>::Register(luaEngine->getLuaState());
 	Luna<LuaObjectMenuResponse>::Register(luaEngine->getLuaState());
@@ -2360,6 +2369,109 @@ int DirectorManager::updateCellPermissionGroup(lua_State* L) {
 	}
 
 	return 0;
+}
+
+int DirectorManager::forceGroupJoin(lua_State* L) {
+	// Pre: no locks, matching GroupManager::joinGroup.
+	if (checkArgumentCount(L, 2) != 0) {
+		String err = "incorrect number of arguments passed to DirectorManager::forceGroupJoin";
+		printTraceError(L, err);
+		ERROR_CODE = INCORRECT_ARGUMENTS;
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	CreatureObject* leader = (CreatureObject*) lua_touserdata(L, -2);
+	CreatureObject* member = (CreatureObject*) lua_touserdata(L, -1);
+
+	if (leader == nullptr || member == nullptr || leader == member
+			|| !leader->isPlayerCreature() || !member->isPlayerCreature()
+			|| !leader->isOnline() || !member->isOnline()
+			|| leader->getZone() == nullptr || member->getZone() == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	ManagedReference<GroupObject*> memberGroup = member->getGroup();
+
+	if (memberGroup != nullptr) {
+		Locker memberGroupLock(memberGroup);
+
+		if (memberGroup->hasMember(leader)) {
+			lua_pushboolean(L, true);
+			return 1;
+		}
+
+		// Already in some other group. The caller leaves that group first.
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	ManagedReference<GroupObject*> group = leader->getGroup();
+
+	if (group != nullptr) {
+		Locker groupLock(group);
+
+		// joinGroup only accepts an invite from the current group leader.
+		if (group->getLeaderID() != leader->getObjectID() || group->getGroupSize() >= 20) {
+			lua_pushboolean(L, false);
+			return 1;
+		}
+	}
+
+	{
+		Locker memberLock(member);
+
+		// false: do not open the invite window. See updateGroupInviterID.
+		member->updateGroupInviterID(leader->getObjectID(), false);
+	}
+
+	GroupManager::instance()->joinGroup(member);
+
+	ManagedReference<GroupObject*> joined = member->getGroup();
+	bool ok = false;
+
+	if (joined != nullptr) {
+		Locker joinedLock(joined);
+		ok = joined->hasMember(leader) && joined->hasMember(member);
+	}
+
+	lua_pushboolean(L, ok);
+
+	return 1;
+}
+
+int DirectorManager::forceGroupLeave(lua_State* L) {
+	// leaveGroup requires the creature locked on entry and relocks it before returning.
+	if (checkArgumentCount(L, 1) != 0) {
+		String err = "incorrect number of arguments passed to DirectorManager::forceGroupLeave";
+		printTraceError(L, err);
+		ERROR_CODE = INCORRECT_ARGUMENTS;
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	CreatureObject* creature = (CreatureObject*) lua_touserdata(L, -1);
+
+	if (creature == nullptr || !creature->isPlayerCreature() || !creature->isOnline()) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	ManagedReference<GroupObject*> group = creature->getGroup();
+
+	if (group == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Locker lock(creature);
+
+	GroupManager::instance()->leaveGroup(group, creature);
+
+	lua_pushboolean(L, creature->getGroup() == nullptr);
+
+	return 1;
 }
 
 int DirectorManager::forcePeace(lua_State* L) {

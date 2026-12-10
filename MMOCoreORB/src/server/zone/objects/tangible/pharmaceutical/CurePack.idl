@@ -148,6 +148,14 @@ class CurePack extends PharmaceuticalObject {
 		return effectiveness;
 	}
 
+	public void setEffectiveness(float value) {
+		effectiveness = value;
+	}
+
+	public void setArea(float value) {
+		area = value;
+	}
+
 	@dirty
 	public boolean isCurePack() {
 		return true;

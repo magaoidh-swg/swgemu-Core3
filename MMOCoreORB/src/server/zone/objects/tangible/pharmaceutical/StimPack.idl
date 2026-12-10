@@ -128,6 +128,10 @@ class StimPack extends PharmaceuticalObject {
 		return effectiveness;
 	}
 
+	public void setEffectiveness(float value) {
+		effectiveness = value;
+	}
+
 	/**
 	 * Added so we can split a stimpack for the stimpack droid dispenser module.
 	 */
