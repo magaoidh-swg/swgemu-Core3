@@ -8,6 +8,20 @@
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/objects/group/GroupObject.h"
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/director/DirectorManager.h"
+
+namespace {
+	// Screenplays may define a global table CompanionPlayerMenu to add entries to
+	// the radial of a player character. Nothing happens when it is not defined.
+	const char* const COMPANION_MENU = "CompanionPlayerMenu";
+
+	bool hasCompanionMenu(lua_State* L) {
+		lua_getglobal(L, COMPANION_MENU);
+		bool found = lua_istable(L, -1);
+		lua_pop(L, 1);
+		return found;
+	}
+}
 
 void PlayerObjectMenuComponent::fillObjectMenuResponse(SceneObject* sceneObject, ObjectMenuResponse* menuResponse, CreatureObject* player) const {
 	if (!sceneObject->isCreatureObject())
@@ -38,6 +52,19 @@ void PlayerObjectMenuComponent::fillObjectMenuResponse(SceneObject* sceneObject,
 	// Allow admins to grant divorce to married players
 	if (targetGhost != nullptr && targetGhost->isMarried() && ghost != nullptr && ghost->isPrivileged()) {
 		menuResponse->addRadialMenuItem(117, 3, "@unity:mnu_divorce"); // "Divorce"
+	}
+
+	if (creature != player && creature->isPlayerCreature()) {
+		Lua* lua = DirectorManager::instance()->getLuaInstance();
+
+		if (lua != nullptr && hasCompanionMenu(lua->getLuaState())) {
+			LuaFunction fillMenu(lua->getLuaState(), COMPANION_MENU, "fillObjectMenuResponse", 0);
+			fillMenu << sceneObject;
+			fillMenu << menuResponse;
+			fillMenu << player;
+
+			fillMenu.callFunction();
+		}
 	}
 }
 
@@ -70,6 +97,22 @@ int PlayerObjectMenuComponent::handleObjectMenuSelect(SceneObject* sceneObject, 
 
 				playerManager->grantDivorce(ownerPlayer);
 			}, "GrantDivorceLambda");
+		}
+		break;
+	default:
+		// SERVER_MENU1 to SERVER_MENU10 belong to the companion screenplay.
+		if (selectedID >= 68 && selectedID <= 77 && sceneObject != player && sceneObject->isPlayerCreature()) {
+			Lua* lua = DirectorManager::instance()->getLuaInstance();
+
+			if (lua != nullptr && hasCompanionMenu(lua->getLuaState())) {
+				LuaFunction selectMenu(lua->getLuaState(), COMPANION_MENU, "handleObjectMenuSelect", 1);
+				selectMenu << sceneObject;
+				selectMenu << player;
+				selectMenu << selectedID;
+
+				selectMenu.callFunction();
+				lua_pop(lua->getLuaState(), 1);
+			}
 		}
 		break;
 	}
