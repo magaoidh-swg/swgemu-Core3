@@ -18,11 +18,15 @@
  *                         companions different distances so they do not stack
  *   "followFarDistance": 40  report followState "behind" beyond this trail length
  *   "followOnJoin": false start following the leader when we join its group
+ *   "mountWithLeader": true  while following, call and mount our own vehicle
+ *                         when the leader mounts, and dismount and store it
+ *                         when the leader dismounts. A follow request may
+ *                         set "mount" true or false for this session.
  * and "movement" (see Mover.h).
  *
  * Events: groupInviteHandled, groupJoined, groupLeft, moveStarted, moveDone,
  * positionCorrected, followStarted, followState, followStopped,
- * engagementStarted, engagementStopped (see Companion.cpp).
+ * engagementStarted, engagementStopped, vehicleFollow (see Companion.cpp).
  */
 
 #ifndef COMPANION_H_
@@ -103,6 +107,27 @@ private:
 	float followDistance;
 	float followFarDistance;
 	bool followOnJoin;
+	bool mountWithLeader;
+
+	// Follow the leader onto our own vehicle. One rider per vehicle.
+	enum MountPhase {
+		MOUNT_IDLE,
+		MOUNT_CALLING,
+		MOUNT_MOUNTING,
+		MOUNT_RIDING,
+		MOUNT_DISMOUNTING,
+		MOUNT_STORING,
+		MOUNT_BLOCKED,
+	};
+
+	MountPhase mountPhase;
+	uint64 mountActionMs;
+	String mountBlockReason;
+	bool leftBehindReported;
+	bool autoVehicle;		// we are riding because the leader is
+	bool holdForVehicle;		// stand still until the called vehicle can be mounted
+	bool returnToVehicle;		// the vehicle is behind us; walk back before mounting
+	int mountAttempts;
 
 	// Follow state
 	bool followLeader;			// follow whoever the leader is, else followTargetID
@@ -175,7 +200,10 @@ public:
 private:
 	void tickGroup(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
 	void handleInvite(ClientCore& core, Zone* zone, WorldState* world, uint64 inviterID, uint64 now);
-	void tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now);
+	void tickAssist(ClientCore& core, Zone* zone, WorldState* world, uint64 now, const std::vector<CommandNote>& notes);
+	void tickMount(ClientCore& core, Zone* zone, WorldState* world, uint64 now, const std::vector<CommandNote>& notes);
+	void emitVehicleFollow(ClientCore& core, const char* action, const char* reason, const WorldState::VehicleView& self, float distance);
+	const char* mountPhaseName() const;
 	void stopEngagement(ClientCore& core, Zone* zone, const char* reason, bool sendPeace);
 
 	bool sendGameCommand(ClientCore& core, Zone* zone, const String& name, const UnicodeString& arguments, const String& target, const String& requestId, const String& via);
