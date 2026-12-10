@@ -178,6 +178,8 @@ namespace server {
 		static int getFactionPointsCap(lua_State* L);
 		static int getRegion(lua_State* L);
 		static int forcePeace(lua_State* L);
+		static int forceGroupJoin(lua_State* L);
+		static int forceGroupLeave(lua_State* L);
 		static int getObjectTemplatePathByCRC(lua_State* L);
 		static int getContainerObjectByTemplate(lua_State* L);
 		static int updateCellPermission(lua_State* L);

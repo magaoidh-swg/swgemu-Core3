@@ -202,6 +202,10 @@ class LightsaberCrystalComponent extends Component {
 		woundChance = value;
 	}
 
+	public void setDamage(int value) {
+		damage = value;
+	}
+
 	@dirty
 	public boolean isLightsaberCrystalObject() {
 		return true;

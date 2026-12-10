@@ -135,6 +135,22 @@ class EnhancePack extends PharmaceuticalObject {
 		return duration;
 	}
 
+	public void setEffectiveness(float value) {
+		effectiveness = value;
+	}
+
+	public void setAbsorption(float value) {
+		absorption = value;
+	}
+
+	public void setDuration(float value) {
+		duration = value;
+	}
+
+	public void setAttribute(byte value) {
+		attribute = value;
+	}
+
 	@dirty
 	public boolean isEnhancePack() {
 		return true;
