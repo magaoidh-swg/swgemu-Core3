@@ -493,6 +493,9 @@ void ZonePacketHandler::handleChatSystemMessage(Message* pack) {
 	if (stf.beginsWith("group:"))
 		zone->getWorld()->onGroupMessage(stf);
 
+	if (!stf.isEmpty())
+		zone->getWorld()->onSystemMessage(stf);
+
 	core->emitEvent("systemMessage", ev);
 }
 

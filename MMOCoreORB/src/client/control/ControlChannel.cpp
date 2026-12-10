@@ -186,6 +186,140 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		return;
 	}
 
+	if (cmd == "callVehicle" || cmd == "storeVehicle" || cmd == "mount" || cmd == "dismount") {
+		if (world == nullptr || zone == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		// RadialOptions::VEHICLE_GENERATE / VEHICLE_STORE. Counting the enum
+		// puts generate at 60; the "// 60" comment on PET_STORE is one high.
+		const uint8 RADIAL_GENERATE = 60;
+		const uint8 RADIAL_STORE = 61;
+
+		String spec = jsonString(json, "item");
+
+		if (spec.isEmpty())
+			spec = jsonString(json, "target");
+
+		WorldState::VehicleView vehicle;
+		world->getOwnVehicle(vehicle);
+
+		if (cmd == "callVehicle" || cmd == "storeVehicle") {
+			uint64 deviceId = 0;
+			String error;
+
+			if (!world->resolveVehicleDevice(spec, deviceId, error)) {
+				reply(core, requestId, cmd, false, error);
+				return;
+			}
+
+			if (cmd == "callVehicle") {
+				if (vehicle.indoors) {
+					reply(core, requestId, cmd, false, "cannot call here");
+					return;
+				}
+
+				if (vehicle.inCombat) {
+					reply(core, requestId, cmd, false, "cannot call in combat");
+					return;
+				}
+
+				if (vehicle.called && vehicle.vehicleId != 0 && (spec.isEmpty() || deviceId == vehicle.deviceId)) {
+					JSONSerializationType extra;
+					extra["deviceId"] = deviceId;
+					extra["vehicleId"] = vehicle.vehicleId;
+					extra["alreadyOut"] = true;
+					reply(core, requestId, cmd, true, "", extra);
+					return;
+				}
+			} else if (!vehicle.called && vehicle.vehicleId == 0) {
+				reply(core, requestId, cmd, false, "vehicle is not out");
+				return;
+			}
+
+			uint8 radial = cmd == "callVehicle" ? RADIAL_GENERATE : RADIAL_STORE;
+
+			if (!zone->sendObjectMenuSelect(deviceId, radial)) {
+				reply(core, requestId, cmd, false, "not connected");
+				return;
+			}
+
+			JSONSerializationType extra;
+			extra["deviceId"] = deviceId;
+			extra["radial"] = (int) radial;
+			reply(core, requestId, cmd, true, "", extra);
+			return;
+		}
+
+		if (cmd == "mount") {
+			uint64 vehicleId = vehicle.vehicleId;
+
+			if (!spec.isEmpty()) {
+				if (!world->resolveTarget(spec, vehicleId) || vehicleId == 0) {
+					reply(core, requestId, cmd, false, "unknown target: " + spec);
+					return;
+				}
+			}
+
+			if (vehicleId == 0) {
+				reply(core, requestId, cmd, false, "no vehicle out");
+				return;
+			}
+
+			if (vehicle.mounted && (spec.isEmpty() || vehicleId == vehicle.vehicleId)) {
+				JSONSerializationType extra;
+				extra["vehicleId"] = vehicle.vehicleId;
+				extra["alreadyMounted"] = true;
+				reply(core, requestId, cmd, true, "", extra);
+				return;
+			}
+
+			if ((int) queue.size() >= maxQueue) {
+				reply(core, requestId, cmd, false, "queue full");
+				return;
+			}
+
+			Outgoing out;
+			out.cmd = "command";
+			out.via = "mount";
+			out.name = "mount";
+			out.target = String::valueOf(vehicleId);
+			out.requestId = requestId;
+			queue.push_back(out);
+
+			JSONSerializationType extra;
+			extra["queued"] = (int) queue.size();
+			extra["name"] = "mount";
+			extra["targetId"] = vehicleId;
+			reply(core, requestId, cmd, true, "", extra);
+			return;
+		}
+
+		if (!vehicle.mounted) {
+			reply(core, requestId, cmd, false, "not mounted");
+			return;
+		}
+
+		if ((int) queue.size() >= maxQueue) {
+			reply(core, requestId, cmd, false, "queue full");
+			return;
+		}
+
+		Outgoing out;
+		out.cmd = "command";
+		out.via = "dismount";
+		out.name = "dismount";
+		out.requestId = requestId;
+		queue.push_back(out);
+
+		JSONSerializationType extra;
+		extra["queued"] = (int) queue.size();
+		extra["name"] = "dismount";
+		reply(core, requestId, cmd, true, "", extra);
+		return;
+	}
+
 	if (cmd == "assist") {
 		if (companion == nullptr) {
 			reply(core, requestId, cmd, false, "no companion");

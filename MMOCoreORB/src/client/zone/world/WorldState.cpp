@@ -20,6 +20,70 @@ namespace {
 	const uint32 TAG_GRUP = 0x47525550;
 	const uint32 TAG_TANO = 0x54414E4F;
 	const uint32 TAG_WEAO = 0x5745414F;
+	const uint32 TAG_ITNO = 0x4F4E5449;	// IntangibleObjectMessage3
+
+	const uint64 STATE_RIDINGMOUNT = 0x8000000;		// CreatureState::RIDINGMOUNT
+	const uint64 STATE_MOUNTEDCREATURE = 0x10000000;	// CreatureState::MOUNTEDCREATURE
+
+	// Client template CRCs (String::hashCode of the shared iff path), the
+	// same scheme as the inventory/datapad containers above.
+	struct CrcPath {
+		uint32 crc;
+		const char* path;
+	};
+
+	const CrcPath VEHICLE_PCDS[] = {
+		{String::hashCode("object/intangible/vehicle/shared_speederbike_swoop_pcd.iff"), "object/intangible/vehicle/speederbike_swoop_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/speederbike_swoop_pcd.iff"), "object/intangible/vehicle/speederbike_swoop_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_speederbike_pcd.iff"), "object/intangible/vehicle/speederbike_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/speederbike_pcd.iff"), "object/intangible/vehicle/speederbike_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_speederbike_flash_pcd.iff"), "object/intangible/vehicle/speederbike_flash_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/speederbike_flash_pcd.iff"), "object/intangible/vehicle/speederbike_flash_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_landspeeder_av21_pcd.iff"), "object/intangible/vehicle/landspeeder_av21_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/landspeeder_av21_pcd.iff"), "object/intangible/vehicle/landspeeder_av21_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_landspeeder_x31_pcd.iff"), "object/intangible/vehicle/landspeeder_x31_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/landspeeder_x31_pcd.iff"), "object/intangible/vehicle/landspeeder_x31_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_landspeeder_x34_pcd.iff"), "object/intangible/vehicle/landspeeder_x34_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/landspeeder_x34_pcd.iff"), "object/intangible/vehicle/landspeeder_x34_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/shared_jetpack_pcd.iff"), "object/intangible/vehicle/jetpack_pcd.iff"},
+		{String::hashCode("object/intangible/vehicle/jetpack_pcd.iff"), "object/intangible/vehicle/jetpack_pcd.iff"},
+	};
+
+	const CrcPath VEHICLE_MOBILES[] = {
+		{String::hashCode("object/mobile/vehicle/shared_speederbike_swoop.iff"), "object/mobile/vehicle/speederbike_swoop.iff"},
+		{String::hashCode("object/mobile/vehicle/speederbike_swoop.iff"), "object/mobile/vehicle/speederbike_swoop.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_speederbike.iff"), "object/mobile/vehicle/speederbike.iff"},
+		{String::hashCode("object/mobile/vehicle/speederbike.iff"), "object/mobile/vehicle/speederbike.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_speederbike_flash.iff"), "object/mobile/vehicle/speederbike_flash.iff"},
+		{String::hashCode("object/mobile/vehicle/speederbike_flash.iff"), "object/mobile/vehicle/speederbike_flash.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_landspeeder_av21.iff"), "object/mobile/vehicle/landspeeder_av21.iff"},
+		{String::hashCode("object/mobile/vehicle/landspeeder_av21.iff"), "object/mobile/vehicle/landspeeder_av21.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_landspeeder_x31.iff"), "object/mobile/vehicle/landspeeder_x31.iff"},
+		{String::hashCode("object/mobile/vehicle/landspeeder_x31.iff"), "object/mobile/vehicle/landspeeder_x31.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_landspeeder_x34.iff"), "object/mobile/vehicle/landspeeder_x34.iff"},
+		{String::hashCode("object/mobile/vehicle/landspeeder_x34.iff"), "object/mobile/vehicle/landspeeder_x34.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_landspeeder_xp38.iff"), "object/mobile/vehicle/landspeeder_xp38.iff"},
+		{String::hashCode("object/mobile/vehicle/landspeeder_xp38.iff"), "object/mobile/vehicle/landspeeder_xp38.iff"},
+		{String::hashCode("object/mobile/vehicle/shared_jetpack.iff"), "object/mobile/vehicle/jetpack.iff"},
+		{String::hashCode("object/mobile/vehicle/jetpack.iff"), "object/mobile/vehicle/jetpack.iff"},
+	};
+
+	const char* lookupCrc(const CrcPath* table, size_t count, uint32 crc) {
+		for (size_t i = 0; i < count; ++i) {
+			if (table[i].crc == crc)
+				return table[i].path;
+		}
+
+		return nullptr;
+	}
+
+	float effectiveSpeed(const WorldObject& obj) {
+		if (!obj.hasCreo4 || obj.runSpeed <= 0.f)
+			return 0.f;
+
+		float speed = obj.runSpeed * obj.speedMultiplierMod;
+		return speed > 0.f ? speed : 0.f;
+	}
 
 	// SceneCreateObjectByCrc carries the client template crc (shared_*.iff).
 	// The server path is hashed too, in case a build sends that instead.
@@ -245,6 +309,7 @@ WorldObject::WorldObject(uint64 oid) {
 	inviteCounter = 0;
 	targetID = 0;
 	weaponID = 0;
+	creatureLink = 0;
 
 	for (int i = 0; i < 9; ++i) {
 		ham[i] = 0;
@@ -273,6 +338,11 @@ WorldObject::WorldObject(uint64 oid) {
 	pvpStatus = 0;
 	faction = 0;
 
+	hasItno = false;
+	itnoStatus = 0;
+	mountAnnounced = -1;
+	announcedVehicle = 0;
+
 	baselinesDone = false;
 	announced = false;
 	dirty = 0;
@@ -297,6 +367,7 @@ WorldState::WorldState(ClientCore* clientCore) : Mutex("WorldState"), Logger("Wo
 	selfCorrectionPending = false;
 	sceneCount = 0;
 	inventoryDirty = false;
+	lastPetMessageMs = 0;
 
 	eventsEnabled = true;
 	moveEventMs = 500;
@@ -373,6 +444,16 @@ void WorldState::onCreate(uint64 oid, uint32 crc, float x, float z, float y) {
 	obj.x = x;
 	obj.y = y;
 	obj.z = z;
+
+	if (obj.templatePath.isEmpty()) {
+		const char* pcd = lookupCrc(VEHICLE_PCDS, sizeof(VEHICLE_PCDS) / sizeof(VEHICLE_PCDS[0]), crc);
+		const char* mobile = lookupCrc(VEHICLE_MOBILES, sizeof(VEHICLE_MOBILES) / sizeof(VEHICLE_MOBILES[0]), crc);
+
+		if (pcd != nullptr)
+			obj.templatePath = pcd;
+		else if (mobile != nullptr)
+			obj.templatePath = mobile;
+	}
 }
 
 void WorldState::onEndBaselines(uint64 oid) {
@@ -411,11 +492,11 @@ void WorldState::onContainment(uint64 oid, uint64 parentOid, int type) {
 	WorldObject& obj = getOrCreate(oid);
 	uint64 oldParent = obj.parentID;
 
-	if (obj.parentID != parentOid || !obj.hasContainment || obj.containment != type) {
+		if (obj.parentID != parentOid || !obj.hasContainment || obj.containment != type) {
 		obj.parentID = parentOid;
 		obj.containment = type;
 		obj.hasContainment = true;
-		obj.dirty |= WorldObject::DIRTY_PARENT;
+		obj.dirty |= WorldObject::DIRTY_PARENT | WorldObject::DIRTY_MOUNT;
 
 		if (selfID != 0 && (oldParent == selfID || parentOid == selfID || chainTouchesSelf(oldParent) || chainTouchesSelf(parentOid)))
 			inventoryDirty = true;
@@ -466,9 +547,14 @@ void WorldState::applyTransformLocked(WorldObject& obj, uint64 parentOid, float 
 	obj.z = z;
 	obj.speed = speed;
 
-	if (obj.parentID != parentOid) {
+	// A mounted player's world updates arrive as DataTransform with no parent.
+	// The rider slot (containment) is the vehicle; wiping it would make the
+	// next step look like a cell and DataTransformWithParent dismounts us.
+	bool keepMount = parentOid == 0 && obj.parentID != 0 && isRidingLocked(obj) && isMountParentLocked(obj.parentID);
+
+	if (!keepMount && obj.parentID != parentOid) {
 		obj.parentID = parentOid;
-		obj.dirty |= WorldObject::DIRTY_PARENT;
+		obj.dirty |= WorldObject::DIRTY_PARENT | WorldObject::DIRTY_MOUNT;
 	}
 
 	obj.moved = true;
@@ -580,6 +666,8 @@ void WorldState::onBaseline(uint64 oid, uint32 typeTag, uint8 number, Message* p
 	if (typeTag != TAG_CREO) {
 		if (number == 3 && (typeTag == TAG_TANO || typeTag == TAG_WEAO))
 			parseTangibleName(obj, pack);
+		else if (number == 3 && typeTag == TAG_ITNO)
+			parseItno3(obj, pack);
 
 		return;
 	}
@@ -627,6 +715,20 @@ void WorldState::parseTangibleName(WorldObject& obj, Message* pack) {
 		inventoryDirty = true;
 }
 
+void WorldState::parseItno3(WorldObject& obj, Message* pack) {
+	// IntangibleObjectMessage3: name, volume, status
+	parseTangibleName(obj, pack);
+	pack->parseInt(); // volume
+
+	uint32 status = pack->parseInt();
+
+	if (!obj.hasItno || obj.itnoStatus != status)
+		inventoryDirty = true;
+
+	obj.hasItno = true;
+	obj.itnoStatus = status;
+}
+
 void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
 	parseTangibleName(obj, pack);
 
@@ -651,7 +753,7 @@ void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
 
 	obj.posture = pack->parseByte();
 	pack->parseByte(); // faction rank
-	pack->parseLong(); // creature link (mount)
+	obj.creatureLink = pack->parseLong();
 	pack->parseFloat(); // height
 	pack->parseInt(); // shock wounds
 	obj.states = pack->parseLong();
@@ -659,7 +761,7 @@ void WorldState::parseCreo3(WorldObject& obj, Message* pack) {
 	parseIntList(pack, obj.wounds, 9);
 
 	obj.hasCreo3 = true;
-	obj.dirty |= WorldObject::DIRTY_POSTURE | WorldObject::DIRTY_STATES | WorldObject::DIRTY_HAM;
+	obj.dirty |= WorldObject::DIRTY_POSTURE | WorldObject::DIRTY_STATES | WorldObject::DIRTY_HAM | WorldObject::DIRTY_MOUNT;
 
 	if (hadCreo3)
 		noteDeathTransition(obj, oldPosture);
@@ -773,7 +875,7 @@ void WorldState::parseGroup6(uint64 oid, Message* pack) {
 void WorldState::onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack) {
 	Locker locker(this);
 
-	if (typeTag != TAG_CREO && typeTag != TAG_GRUP)
+	if (typeTag != TAG_CREO && typeTag != TAG_GRUP && typeTag != TAG_ITNO)
 		return;
 
 	if (typeTag == TAG_GRUP && (number != 6 || oid != groupObjectID))
@@ -782,15 +884,18 @@ void WorldState::onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack
 	if (typeTag == TAG_CREO && number != 3 && number != 4 && number != 6)
 		return;
 
+	if (typeTag == TAG_ITNO && number != 3)
+		return;
+
 	uint16 updates = pack->parseShort();
 
 	WorldObject* obj = nullptr;
 
-	if (typeTag == TAG_CREO) {
+	if (typeTag == TAG_CREO || typeTag == TAG_ITNO) {
 		obj = &getOrCreate(oid);
 
 		if (obj->typeTag == 0)
-			obj->typeTag = TAG_CREO;
+			obj->typeTag = typeTag;
 	}
 
 	for (int i = 0; i < updates; ++i) {
@@ -799,6 +904,8 @@ void WorldState::onDelta(uint64 oid, uint32 typeTag, uint8 number, Message* pack
 
 		if (typeTag == TAG_GRUP)
 			ok = applyGroup6Delta(index, pack);
+		else if (typeTag == TAG_ITNO)
+			ok = applyItno3Delta(*obj, index, pack);
 		else if (number == 3)
 			ok = applyCreo3Delta(*obj, index, pack);
 		else if (number == 4)
@@ -872,16 +979,22 @@ bool WorldState::applyCreo3Delta(WorldObject& obj, uint16 index, Message* pack) 
 		return true;
 	}
 
-	case 0x0D: // creature link (mount)
-		pack->parseLong();
+	case 0x0D: { // creature link (mount)
+		uint64 link = pack->parseLong();
+
+		if (link != obj.creatureLink) {
+			obj.creatureLink = link;
+			obj.dirty |= WorldObject::DIRTY_MOUNT;
+		}
 		return true;
+	}
 
 	case 0x10: { // states
 		uint64 states = pack->parseLong();
 
 		if (states != obj.states) {
 			obj.states = states;
-			obj.dirty |= WorldObject::DIRTY_STATES;
+			obj.dirty |= WorldObject::DIRTY_STATES | WorldObject::DIRTY_MOUNT;
 		}
 		return true;
 	}
@@ -889,6 +1002,53 @@ bool WorldState::applyCreo3Delta(WorldObject& obj, uint16 index, Message* pack) 
 	case 0x11: // wounds
 		obj.dirty |= WorldObject::DIRTY_HAM;
 		return applyIntListDelta(pack, obj.wounds, 9);
+
+	default:
+		return false;
+	}
+}
+
+bool WorldState::applyItno3Delta(WorldObject& obj, uint16 index, Message* pack) {
+	switch (index) {
+	case 0x00: // complexity
+		pack->parseFloat();
+		return true;
+
+	case 0x01: { // string id
+		String file, key;
+		pack->parseAscii(file);
+		pack->parseInt();
+		pack->parseAscii(key);
+		return true;
+	}
+
+	case 0x02: { // custom name
+		UnicodeString name;
+		pack->parseUnicode(name);
+		String clean = stripColorCodes(name.toString());
+
+		if (!clean.isEmpty() && clean != obj.name) {
+			obj.name = clean;
+			obj.dirty |= WorldObject::DIRTY_NAME;
+			inventoryDirty = true;
+		}
+		return true;
+	}
+
+	case 0x03: // volume
+		pack->parseInt();
+		return true;
+
+	case 0x04: { // called / stored
+		uint32 status = pack->parseInt();
+
+		if (!obj.hasItno || obj.itnoStatus != status) {
+			obj.hasItno = true;
+			obj.itnoStatus = status;
+			inventoryDirty = true;
+		}
+		return true;
+	}
 
 	default:
 		return false;
@@ -1273,6 +1433,15 @@ bool WorldState::isTrackedLocked(const WorldObject& obj, uint64 leaderID) {
 	if (leader != nullptr && leader->targetID == oid)
 		return true;
 
+	if (obj.creatureLink != 0 && (obj.creatureLink == selfID || obj.creatureLink == leaderID))
+		return true;
+
+	if (self != nullptr && isRidingLocked(*self) && self->parentID == oid)
+		return true;
+
+	if (leader != nullptr && isRidingLocked(*leader) && leader->parentID == oid)
+		return true;
+
 	// Whoever is fighting us or a group member
 	for (uint64 defender : obj.defenders) {
 		if (defender == selfID || defender == leaderID)
@@ -1429,6 +1598,21 @@ void WorldState::onGroupMessage(const String& stf) {
 	lastGroupMessageMs = System::getMiliTime();
 }
 
+void WorldState::onSystemMessage(const String& stf) {
+	if (!stf.beginsWith("pet/"))
+		return;
+
+	Locker locker(this);
+	lastPetMessage = stf;
+	lastPetMessageMs = System::getMiliTime();
+}
+
+String WorldState::getPetMessageSince(uint64 sinceMs) {
+	Locker locker(this);
+
+	return lastPetMessageMs >= sinceMs ? lastPetMessage : String("");
+}
+
 String WorldState::getGroupMessageSince(uint64 sinceMs) {
 	Locker locker(this);
 
@@ -1445,6 +1629,28 @@ void WorldState::fillPositionLocked(const WorldObject& obj, ObjectPosition& pos)
 	pos.buildingID = 0;
 	pos.counter = obj.movementCounter;
 	pos.speed = obj.speed;
+
+	// Mounted movement is a world DataTransform (cell 0). The parent is the
+	// vehicle, not a cell. DataTransformWithParent while riding dismounts.
+	if (isRidingLocked(obj)) {
+		pos.cellID = 0;
+
+		// Other clients see the vehicle move, not the rider. Our own mover
+		// writes world coordinates onto this creature, so keep those.
+		if (obj.objectID != selfID && obj.parentID != 0) {
+			auto mount = objects.find(obj.parentID);
+
+			if (mount != objects.end()) {
+				pos.x = mount->second.x;
+				pos.y = mount->second.y;
+				pos.z = mount->second.z;
+				pos.counter = mount->second.movementCounter;
+				pos.speed = mount->second.speed;
+			}
+		}
+
+		return;
+	}
 
 	if (obj.parentID != 0) {
 		auto it = objects.find(obj.parentID);
@@ -1894,6 +2100,8 @@ JSONSerializationType WorldState::itemJSON(const WorldObject& obj) const {
 
 	if (container)
 		kind = "container";
+	else if (isVehicleDeviceLocked(obj))
+		kind = "vehicle";
 	else if (obj.typeTag == TAG_WEAO || looksLikeInstrument(obj))
 		kind = "weapon";
 	else if (textHas(obj.stf + " " + obj.name, "armor"))
@@ -1909,6 +2117,11 @@ JSONSerializationType WorldState::itemJSON(const WorldObject& obj) const {
 	json["containment"] = obj.containment;
 	json["equipped"] = equipped;
 	json["kind"] = kind;
+
+	if (obj.hasItno && isVehicleDeviceLocked(obj)) {
+		json["called"] = obj.itnoStatus == 1;
+		json["status"] = obj.itnoStatus == 1 ? "called" : "stored";
+	}
 
 	if (obj.hasWeaponRange) {
 		json["idealRange"] = obj.idealRange;
@@ -1968,17 +2181,19 @@ String WorldState::getFactionName(uint32 faction) {
 }
 
 void WorldState::addPosition(JSONSerializationType& json, const WorldObject& obj) {
-	json["x"] = obj.x;
-	json["y"] = obj.y;
-	json["z"] = obj.z;
-	json["cellId"] = obj.parentID;
+	ObjectPosition pos;
+	fillPositionLocked(obj, pos);
 
-	if (obj.parentID != 0) {
-		auto it = objects.find(obj.parentID);
+	json["x"] = pos.x;
+	json["y"] = pos.y;
+	json["z"] = pos.z;
+	json["cellId"] = pos.cellID;
 
-		if (it != objects.end() && it->second.parentID != 0)
-			json["buildingId"] = it->second.parentID;
-	}
+	if (pos.buildingID != 0)
+		json["buildingId"] = pos.buildingID;
+
+	if (isRidingLocked(obj) && obj.parentID != 0)
+		json["vehicleId"] = obj.parentID;
 }
 
 JSONSerializationType WorldState::objectJSON(const WorldObject& obj, bool full) {
@@ -1994,7 +2209,10 @@ JSONSerializationType WorldState::objectJSON(const WorldObject& obj, bool full) 
 	if (full)
 		addPosition(json, obj);
 	else if (dirty & WorldObject::DIRTY_PARENT)
-		json["cellId"] = obj.parentID;
+		addPosition(json, obj);
+
+	if (full || (dirty & (WorldObject::DIRTY_MOUNT | WorldObject::DIRTY_STATES | WorldObject::DIRTY_PARENT | WorldObject::DIRTY_POSTURE)))
+		appendMountFields(json, obj);
 
 	if (dirty & WorldObject::DIRTY_POSTURE) {
 		json["posture"] = getPostureName(obj.posture);
@@ -2075,6 +2293,7 @@ JSONSerializationType WorldState::groupJSON() {
 			m["wounds"] = intArray(body->wounds, 9);
 			m["targetId"] = body->targetID;
 			m["defenders"] = body->defenders;
+			appendMountFields(m, *body);
 		} else {
 			m["inRange"] = false;
 		}
@@ -2127,6 +2346,7 @@ JSONSerializationType WorldState::snapshot() {
 
 	json["nearby"] = nearby;
 	json["inventory"] = itemsJSON();
+	json["vehicle"] = vehicleStateJSON();
 
 	return json;
 }
@@ -2157,6 +2377,15 @@ void WorldState::tick() {
 			JSONSerializationType ev;
 			ev["items"] = itemsJSON();
 			out.emplace_back("inventory", ev);
+		}
+
+		if (selfID != 0) {
+			String vehicleKey = vehicleStateKeyLocked();
+
+			if (vehicleKey != lastVehicleKey) {
+				lastVehicleKey = vehicleKey;
+				out.emplace_back("vehicle", vehicleStateJSON());
+			}
 		}
 
 		if (WorldObject* self = find(selfID)) {
@@ -2248,6 +2477,7 @@ void WorldState::tick() {
 					obj.lastEventParentID = obj.parentID;
 				}
 
+				queueMountTransition(obj, leaderID, out);
 				continue;
 			}
 
@@ -2265,6 +2495,7 @@ void WorldState::tick() {
 				obj.lastEventY = obj.y;
 				obj.lastEventZ = obj.z;
 				obj.lastEventParentID = obj.parentID;
+				queueMountTransition(obj, leaderID, out);
 				continue;
 			}
 
@@ -2296,6 +2527,8 @@ void WorldState::tick() {
 					obj.lastEventParentID = obj.parentID;
 				}
 			}
+
+			queueMountTransition(obj, leaderID, out);
 		}
 
 		for (auto& pending : pendingEvents)
@@ -2312,4 +2545,383 @@ void WorldState::tick() {
 
 	for (auto& event : out)
 		core->emitEvent(event.first.c_str(), event.second);
+}
+
+bool WorldState::isMountParentLocked(uint64 parentId) const {
+	auto it = objects.find(parentId);
+
+	if (it == objects.end())
+		return false;
+
+	const WorldObject& parent = it->second;
+
+	if (parent.isCreature() || parent.creatureLink != 0)
+		return true;
+
+	if ((parent.states & STATE_MOUNTEDCREATURE) != 0)
+		return true;
+
+	return lookupCrc(VEHICLE_MOBILES, sizeof(VEHICLE_MOBILES) / sizeof(VEHICLE_MOBILES[0]), parent.crc) != nullptr;
+}
+
+bool WorldState::isRidingLocked(const WorldObject& obj) const {
+	if ((obj.states & STATE_RIDINGMOUNT) != 0)
+		return true;
+
+	if (obj.posture == 10 || obj.posture == 11)
+		return true;
+
+	// PlayerArrangement::RIDER. Equipped gear also uses 4, but only on an item.
+	return obj.isCreature() && obj.hasContainment && obj.containment == 4 && obj.parentID != 0 && isMountParentLocked(obj.parentID);
+}
+
+bool WorldState::isVehicleDeviceLocked(const WorldObject& obj) const {
+	if (lookupCrc(VEHICLE_PCDS, sizeof(VEHICLE_PCDS) / sizeof(VEHICLE_PCDS[0]), obj.crc) != nullptr)
+		return true;
+
+	if (obj.typeTag != TAG_ITNO && !obj.hasItno)
+		return false;
+
+	String blob = (obj.templatePath + " " + obj.stf + " " + obj.name).toLowerCase();
+	return blob.indexOf("swoop") != -1 || blob.indexOf("speeder") != -1 || blob.indexOf("jetpack") != -1 || blob.indexOf("landspeeder") != -1;
+}
+
+uint64 WorldState::findLinkedVehicleLocked(uint64 ownerId) const {
+	if (ownerId == 0)
+		return 0;
+
+	uint64 match = 0;
+	uint64 only = 0;
+	int count = 0;
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!obj.isCreature() || obj.isPlayer || obj.creatureLink != ownerId || obj.parentID != 0)
+			continue;
+
+		++count;
+		only = obj.objectID;
+
+		String blob = (obj.templatePath + " " + obj.name + " " + obj.stf).toLowerCase();
+		bool vehicle = lookupCrc(VEHICLE_MOBILES, sizeof(VEHICLE_MOBILES) / sizeof(VEHICLE_MOBILES[0]), obj.crc) != nullptr
+			|| blob.indexOf("vehicle") != -1 || blob.indexOf("swoop") != -1 || blob.indexOf("speeder") != -1 || blob.indexOf("jetpack") != -1;
+
+		if (vehicle)
+			match = obj.objectID;
+	}
+
+	if (match != 0)
+		return match;
+
+	return count == 1 ? only : 0;
+}
+
+void WorldState::fillVehicleViewLocked(VehicleView& view) const {
+	view = VehicleView();
+
+	const WorldObject* self = nullptr;
+	auto selfIt = objects.find(selfID);
+
+	if (selfIt != objects.end())
+		self = &selfIt->second;
+
+	if (self == nullptr)
+		return;
+
+	view.mounted = isRidingLocked(*self);
+	view.indoors = self->parentID != 0 && !view.mounted;
+	view.inCombat = (self->states & STATE_COMBAT) != 0;
+
+	if (view.mounted)
+		view.vehicleId = self->parentID;
+
+	uint64 first = 0;
+	uint64 calledDevice = 0;
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!isBelongingLocked(obj) || !isVehicleDeviceLocked(obj))
+			continue;
+
+		if (first == 0)
+			first = obj.objectID;
+
+		if (obj.hasItno && obj.itnoStatus == 1)
+			calledDevice = obj.objectID;
+	}
+
+	uint64 device = calledDevice != 0 ? calledDevice : first;
+
+	if (device != 0) {
+		auto it = objects.find(device);
+		view.haveDevice = it != objects.end();
+		view.deviceId = device;
+
+		if (it != objects.end()) {
+			view.name = it->second.name;
+			view.templatePath = it->second.templatePath;
+			view.called = it->second.hasItno && it->second.itnoStatus == 1;
+		}
+	}
+
+	if (view.vehicleId == 0)
+		view.vehicleId = findLinkedVehicleLocked(selfID);
+
+	if (view.vehicleId != 0)
+		view.called = true;
+
+	if (view.vehicleId != 0) {
+		auto it = objects.find(view.vehicleId);
+
+		if (it != objects.end()) {
+			float speed = effectiveSpeed(it->second);
+
+			if (speed > view.speed)
+				view.speed = speed;
+		}
+	}
+
+	if (view.mounted) {
+		float own = effectiveSpeed(*self);
+
+		if (own > view.speed)
+			view.speed = own;
+	}
+}
+
+JSONSerializationType WorldState::vehicleStateJSON() const {
+	VehicleView view;
+	fillVehicleViewLocked(view);
+
+	JSONSerializationType json;
+	JSONSerializationType devices = JSONSerializationType::array();
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!isBelongingLocked(obj) || !isVehicleDeviceLocked(obj))
+			continue;
+
+		JSONSerializationType device;
+		device["id"] = obj.objectID;
+		device["name"] = obj.name.toCharArray();
+		device["stf"] = obj.stf.toCharArray();
+		device["template"] = obj.templatePath.toCharArray();
+		device["called"] = obj.hasItno && obj.itnoStatus == 1;
+		device["status"] = !obj.hasItno ? "unknown" : (obj.itnoStatus == 1 ? "called" : "stored");
+		devices.push_back(device);
+	}
+
+	json["devices"] = devices;
+	json["deviceId"] = view.deviceId;
+	json["called"] = view.called;
+	json["vehicleId"] = view.vehicleId;
+	json["mounted"] = view.mounted;
+	json["speed"] = view.speed;
+	json["indoors"] = view.indoors;
+	json["inCombat"] = view.inCombat;
+	return json;
+}
+
+String WorldState::vehicleStateKeyLocked() const {
+	VehicleView view;
+	fillVehicleViewLocked(view);
+
+	StringBuffer buf;
+	buf << view.deviceId << "|" << (view.called ? 1 : 0) << "|" << view.vehicleId << "|" << (view.mounted ? 1 : 0) << "|" << (int) (view.speed * 10.f);
+
+	for (auto& entry : objects) {
+		const WorldObject& obj = entry.second;
+
+		if (!isBelongingLocked(obj) || !isVehicleDeviceLocked(obj))
+			continue;
+
+		buf << "|" << obj.objectID << ":" << (obj.hasItno ? obj.itnoStatus : 2);
+	}
+
+	return buf.toString();
+}
+
+void WorldState::appendMountFields(JSONSerializationType& json, const WorldObject& obj) const {
+	bool riding = isRidingLocked(obj);
+	json["mounted"] = riding;
+
+	if (riding && obj.parentID != 0)
+		json["vehicleId"] = obj.parentID;
+
+	if (obj.creatureLink != 0)
+		json["linkedCreatureId"] = obj.creatureLink;
+
+	if ((obj.states & STATE_MOUNTEDCREATURE) != 0)
+		json["hasRider"] = true;
+}
+
+void WorldState::queueMountTransition(WorldObject& obj, uint64 leaderID, std::vector<std::pair<std::string, JSONSerializationType>>& out) {
+	if (!obj.isCreature() || !obj.hasCreo3)
+		return;
+
+	int riding = isRidingLocked(obj) ? 1 : 0;
+	uint64 vehicle = riding != 0 ? obj.parentID : 0;
+
+	if (obj.mountAnnounced < 0) {
+		obj.mountAnnounced = riding;
+		obj.announcedVehicle = vehicle;
+
+		if (riding == 0)
+			return;
+	} else if (obj.mountAnnounced == riding && obj.announcedVehicle == vehicle) {
+		return;
+	} else {
+		obj.mountAnnounced = riding;
+		obj.announcedVehicle = vehicle;
+	}
+
+	JSONSerializationType ev;
+	ev["id"] = obj.objectID;
+	ev["name"] = obj.name.toCharArray();
+	ev["mounted"] = riding != 0;
+	ev["vehicleId"] = vehicle;
+
+	float speed = 0.f;
+
+	if (riding != 0 && vehicle != 0) {
+		auto it = objects.find(vehicle);
+
+		if (it != objects.end())
+			speed = effectiveSpeed(it->second);
+	}
+
+	float own = effectiveSpeed(obj);
+
+	if (own > speed)
+		speed = own;
+
+	ev["speed"] = speed;
+	ev["self"] = obj.objectID == selfID;
+	ev["leader"] = leaderID != 0 && obj.objectID == leaderID;
+	out.emplace_back("mounted", ev);
+}
+
+bool WorldState::isRiding(uint64 oid) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+	return obj != nullptr && isRidingLocked(*obj);
+}
+
+bool WorldState::isIndoors(uint64 oid) {
+	Locker locker(this);
+
+	WorldObject* obj = oid != 0 ? find(oid) : nullptr;
+	return obj != nullptr && obj->parentID != 0 && !isRidingLocked(*obj);
+}
+
+float WorldState::mountRunSpeed(uint64 riderOid) {
+	Locker locker(this);
+
+	WorldObject* rider = riderOid != 0 ? find(riderOid) : nullptr;
+
+	if (rider == nullptr || !isRidingLocked(*rider))
+		return 0.f;
+
+	float speed = 0.f;
+
+	if (rider->parentID != 0) {
+		auto it = objects.find(rider->parentID);
+
+		if (it != objects.end())
+			speed = effectiveSpeed(it->second);
+	}
+
+	float own = effectiveSpeed(*rider);
+	return own > speed ? own : speed;
+}
+
+bool WorldState::getOwnVehicle(VehicleView& view) {
+	Locker locker(this);
+	fillVehicleViewLocked(view);
+	return view.haveDevice || view.vehicleId != 0 || view.mounted;
+}
+
+bool WorldState::resolveVehicleDevice(const String& spec, uint64& deviceId, String& error) {
+	Locker locker(this);
+
+	std::vector<uint64> devices;
+
+	for (auto& entry : objects) {
+		if (isBelongingLocked(entry.second) && isVehicleDeviceLocked(entry.second))
+			devices.push_back(entry.second.objectID);
+	}
+
+	if (devices.empty()) {
+		error = "no vehicle in datapad";
+		return false;
+	}
+
+	String value = spec.trim();
+
+	if (value.isEmpty()) {
+		for (uint64 id : devices) {
+			WorldObject* obj = find(id);
+
+			if (obj != nullptr && obj->hasItno && obj->itnoStatus == 1) {
+				deviceId = id;
+				return true;
+			}
+		}
+
+		deviceId = devices.front();
+		return true;
+	}
+
+	bool numeric = true;
+
+	for (int i = 0; i < value.length(); ++i) {
+		if (!Character::isDigit(value.charAt(i))) {
+			numeric = false;
+			break;
+		}
+	}
+
+	if (numeric) {
+		uint64 id = UnsignedLong::valueOf(value);
+
+		for (uint64 have : devices) {
+			if (have == id) {
+				deviceId = id;
+				return true;
+			}
+		}
+
+		error = "unknown vehicle: " + value;
+		return false;
+	}
+
+	String needle = value.toLowerCase();
+	uint64 found = 0;
+	int matches = 0;
+
+	for (uint64 id : devices) {
+		WorldObject* obj = find(id);
+
+		if (obj == nullptr)
+			continue;
+
+		String blob = obj->name + " " + obj->stf + " " + obj->templatePath;
+
+		if (blob.toLowerCase().indexOf(needle) != -1) {
+			found = id;
+			++matches;
+		}
+	}
+
+	if (matches == 1) {
+		deviceId = found;
+		return true;
+	}
+
+	error = matches == 0 ? "unknown vehicle: " + value : "ambiguous vehicle: " + value;
+	return false;
 }
