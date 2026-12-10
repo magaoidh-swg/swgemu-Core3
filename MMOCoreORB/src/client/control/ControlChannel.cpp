@@ -275,6 +275,18 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 				return;
 			}
 
+			if (companion != nullptr) {
+				// Sitting is locomotion 14; /mount is refused until we stand.
+				companion->mountWhenReady(vehicleId, requestId);
+
+				JSONSerializationType extra;
+				extra["queued"] = 1;
+				extra["name"] = "mount";
+				extra["targetId"] = vehicleId;
+				reply(core, requestId, cmd, true, "", extra);
+				return;
+			}
+
 			if ((int) queue.size() >= maxQueue) {
 				reply(core, requestId, cmd, false, "queue full");
 				return;

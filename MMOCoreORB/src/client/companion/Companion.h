@@ -128,6 +128,8 @@ private:
 	bool holdForVehicle;		// stand still until the called vehicle can be mounted
 	bool returnToVehicle;		// the vehicle is behind us; walk back before mounting
 	int mountAttempts;
+	uint64 pendingMountId;		// explicit mount, sent once we are upright
+	String pendingMountRequest;
 
 	// Follow state
 	bool followLeader;			// follow whoever the leader is, else followTargetID
@@ -167,6 +169,12 @@ public:
 
 	/** /peace: stop the current engagement and do not start another until the leader is out of combat. */
 	void notePeace();
+
+	/**
+	 * /mount this vehicle once we are upright. Sitting is locomotion 14 and
+	 * the server rejects mount until we stand.
+	 */
+	void mountWhenReady(uint64 vehicleId, const String& requestId);
 
 	/**
 	 * The moveTo control request: {"x","y","z"?,"cellId"?} or

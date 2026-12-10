@@ -119,6 +119,7 @@ Companion::Companion(ClientCore& core) : Logger("Companion"), mover(core) {
 	holdForVehicle = false;
 	returnToVehicle = false;
 	mountAttempts = 0;
+	pendingMountId = 0;
 
 	if (followDistance < 0.5f)
 		followDistance = 0.5f;
@@ -170,6 +171,7 @@ void Companion::tick(ClientCore& core) {
 		holdForVehicle = false;
 		returnToVehicle = false;
 		mountAttempts = 0;
+		pendingMountId = 0;
 		leftBehindReported = false;
 		mountBlockReason = "";
 	}
@@ -188,6 +190,21 @@ void Companion::tick(ClientCore& core) {
 
 	std::vector<CommandNote> notes;
 	world->takeCommandNotes(notes);
+
+	if (pendingMountId != 0) {
+		if (world->isRiding(world->getSelfID())) {
+			pendingMountId = 0;
+		} else {
+			uint8 posture = world->getSelfPosture();
+
+			if (posture != 0 && posture != 10 && posture != 11) {
+				if (now - standRequestedMs >= STAND_RETRY_MS && sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
+					standRequestedMs = now;
+			} else if (sendGameCommand(core, zone, "mount", UnicodeString(""), String::valueOf(pendingMountId), pendingMountRequest, "mount")) {
+				pendingMountId = 0;
+			}
+		}
+	}
 
 	tickGroup(core, zone, world, now);
 	tickMount(core, zone, world, now, notes);
@@ -809,6 +826,11 @@ void Companion::notePeace() {
 	holdFire = true;
 }
 
+void Companion::mountWhenReady(uint64 vehicleId, const String& requestId) {
+	pendingMountId = vehicleId;
+	pendingMountRequest = requestId;
+}
+
 float Companion::assistStopRange(const WorldState::CombatView& self) const {
 	float weapon = self.weaponMaxRange;
 	float stop = 3.f;
@@ -1289,6 +1311,16 @@ void Companion::tickMount(ClientCore& core, Zone* zone, WorldState* world, uint6
 		bool waiting = mountPhase == MOUNT_MOUNTING && !mountFailed && !sawMountResult && now - mountActionMs < 8000;
 
 		if (waiting) {
+			holdForVehicle = true;
+			return;
+		}
+
+		uint8 posture = world->getSelfPosture();
+
+		if (posture != 0 && posture != 10 && posture != 11) {
+			if (now - standRequestedMs >= STAND_RETRY_MS && sendGameCommand(core, zone, "stand", UnicodeString(""), "", "companion", ""))
+				standRequestedMs = now;
+
 			holdForVehicle = true;
 			return;
 		}

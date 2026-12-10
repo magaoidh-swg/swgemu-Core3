@@ -2793,10 +2793,12 @@ void WorldState::queueMountTransition(WorldObject& obj, uint64 leaderID, std::ve
 			speed = effectiveSpeed(it->second);
 	}
 
-	float own = effectiveSpeed(obj);
+	if (riding != 0) {
+		float own = effectiveSpeed(obj);
 
-	if (own > speed)
-		speed = own;
+		if (own > speed)
+			speed = own;
+	}
 
 	ev["speed"] = speed;
 	ev["self"] = obj.objectID == selfID;
