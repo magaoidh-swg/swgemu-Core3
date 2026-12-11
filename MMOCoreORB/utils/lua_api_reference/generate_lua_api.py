@@ -1121,7 +1121,11 @@ def analyze_tree(src: Path, overrides_path: Path):
     ctors = {}
     idl_classes = []
     for dirpath, dirnames, filenames in os.walk(src):
-        dirnames[:] = [name for name in dirnames if name not in (".git", "engine3")]
+        # autogen holds the C++ the build generates from the .idl files. Those
+        # classes are read from the .idl files themselves, and the directory only
+        # exists after a compile, so reading it would make the output depend on
+        # whether the tree was built.
+        dirnames[:] = [name for name in dirnames if name not in (".git", "engine3", "autogen")]
         for filename in filenames:
             if not filename.endswith((".cpp", ".h", ".idl")):
                 continue
