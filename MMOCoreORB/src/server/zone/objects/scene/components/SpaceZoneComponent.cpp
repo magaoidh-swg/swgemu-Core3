@@ -12,6 +12,7 @@
 #include "server/zone/packets/object/DataTransform.h"
 #include "server/zone/packets/object/DataTransformWithParent.h"
 #include "templates/params/creature/PlayerArrangement.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 void SpaceZoneComponent::notifyInsertToZone(SceneObject* sceneObject, SpaceZone* newSpaceZone) const {
 	if (newSpaceZone == nullptr)
@@ -219,6 +220,8 @@ void SpaceZoneComponent::updateZoneWithParent(SceneObject* sceneObject, SceneObj
 }
 
 void SpaceZoneComponent::switchZone(SceneObject* sceneObject, const String& newTerrainName, float newPositionX, float newPositionZ, float newPositionY, uint64 parentID, bool toggleInvisibility, int playerArrangement) const {
+	CompanionManager::instance()->dismissIfLeavingZone(sceneObject, newTerrainName);
+
 	// info(true) << "SpaceZoneComponent::switchZone for " << sceneObject->getDisplayedName() << " with new ParentID: " << parentID;
 
 	auto zoneServer = sceneObject->getZoneServer();

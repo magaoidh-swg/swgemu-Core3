@@ -180,6 +180,18 @@ namespace server {
 		static int forcePeace(lua_State* L);
 		static int forceGroupJoin(lua_State* L);
 		static int forceGroupLeave(lua_State* L);
+		static int getAccountCharacters(lua_State* L);
+		static int spawnCompanion(lua_State* L);
+		static int dismissCompanion(lua_State* L);
+		static int getCompanions(lua_State* L);
+		static int getCompanionOwner(lua_State* L);
+		static int setCompanionMode(lua_State* L);
+		static int setCompanionStance(lua_State* L);
+		static int setCompanionRotation(lua_State* L);
+		static int setCompanionHeals(lua_State* L);
+		static int companionPerform(lua_State* L);
+		static int getCompanionState(lua_State* L);
+		static int reviveCompanion(lua_State* L);
 		static int getObjectTemplatePathByCRC(lua_State* L);
 		static int getContainerObjectByTemplate(lua_State* L);
 		static int updateCellPermission(lua_State* L);
