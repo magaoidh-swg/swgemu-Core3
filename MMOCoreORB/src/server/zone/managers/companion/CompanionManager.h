@@ -88,8 +88,8 @@ private:
 	int runCommand(CreatureObject* creature, const String& commandName, uint64 targetId, const UnicodeString& args);
 	bool validAttackTarget(CreatureObject* companion, SceneObject* target);
 	bool healthBelow(CreatureObject* creature, int thresholdPercent);
-	bool tryHeal(CreatureObject* companion, CreatureObject* patient, CompanionRecord* record);
-	void assist(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, float rangeToTarget, uint64 targetId);
+	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
+	void assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);

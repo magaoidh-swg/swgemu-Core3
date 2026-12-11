@@ -1008,12 +1008,12 @@ bool CompanionManager::healthBelow(CreatureObject* creature, int thresholdPercen
 	return percent < (float)thresholdPercent;
 }
 
-bool CompanionManager::tryHeal(CreatureObject* companion, CreatureObject* patient, CompanionRecord* record) {
-	if (companion == nullptr || patient == nullptr || record == nullptr)
+bool CompanionManager::tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals) {
+	if (companion == nullptr || patient == nullptr)
 		return false;
 
-	for (int i = 0; i < record->heals.size(); ++i) {
-		int result = runCommand(companion, record->heals.get(i), patient->getObjectID(), "");
+	for (int i = 0; i < heals.size(); ++i) {
+		int result = runCommand(companion, heals.get(i), patient->getObjectID(), "");
 
 		if (result == QueueCommand::SUCCESS)
 			return true;
@@ -1022,13 +1022,11 @@ bool CompanionManager::tryHeal(CreatureObject* companion, CreatureObject* patien
 	return false;
 }
 
-void CompanionManager::assist(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, float rangeToTarget, uint64 targetId) {
-	if (companion == nullptr || record == nullptr)
+void CompanionManager::assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId) {
+	if (companion == nullptr)
 		return;
 
-	(void)owner;
-
-	if (record->stance != "assist") {
+	if (stance != "assist") {
 		if (companion->getTargetID() != 0)
 			companion->setTargetID(0, true);
 
@@ -1048,14 +1046,14 @@ void CompanionManager::assist(CreatureObject* companion, CreatureObject* owner, 
 	if (companion->getTargetID() != targetId)
 		companion->setTargetID(targetId, true);
 
-	if (rangeToTarget > record->range)
+	if (rangeToTarget > range)
 		return;
 
 	if (!companion->isNextActionPast() || companion->getCommandQueueSize() != 0)
 		return;
 
-	for (int i = 0; i < record->rotation.size(); ++i) {
-		int result = runCommand(companion, record->rotation.get(i), targetId, "");
+	for (int i = 0; i < rotation.size(); ++i) {
+		int result = runCommand(companion, rotation.get(i), targetId, "");
 
 		if (result == QueueCommand::INVALIDWEAPON || result == QueueCommand::GENERALERROR)
 			continue;
@@ -1391,15 +1389,13 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 				bool healed = false;
 
 				if (healThreshold > 0 && heals.size() > 0) {
-					record->heals = heals;
-
 					if (record->healWait > 0) {
 						record->healWait--;
 					} else {
 						record->healWait = 10;
 
 						if (!view.dead && !view.incapacitated && healthBelow(owner, healThreshold))
-							healed = tryHeal(companion, owner, record);
+							healed = tryHeal(companion, owner, heals);
 
 						if (!healed && zoneServer != nullptr) {
 							ManagedReference<CreatureObject*> worst;
@@ -1429,20 +1425,16 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 							}
 
 							if (worst != nullptr)
-								healed = tryHeal(companion, worst, record);
+								healed = tryHeal(companion, worst, heals);
 						}
 
 						if (!healed && healthBelow(companion, healThreshold))
-							healed = tryHeal(companion, companion, record);
+							healed = tryHeal(companion, companion, heals);
 					}
 				}
 
-				if (!healed) {
-					record->stance = stance;
-					record->rotation = rotation;
-					record->range = range;
-					assist(companion, owner, record, attackDistance, attackTargetId);
-				}
+				if (!healed)
+					assist(companion, stance, rotation, range, attackDistance, attackTargetId);
 			}
 
 			keepRunning = true;
