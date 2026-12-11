@@ -47,8 +47,38 @@ and be driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 The client was built to run companion characters. Server-driven companions (above)
 replace that use, and these client changes are due to be removed once that is live.
 
+## Building in WSL (Ubuntu 26.04)
+
+Packages: clang, cmake, ninja, ccache, gdb, a headless Java runtime (for the IDL
+generator), BerkeleyDB 5.3, Lua 5.3, MariaDB client libraries, Boost, jemalloc,
+cpprest and git-lfs. `libstdc++-16-dev` is needed because clang links against the
+newest GCC's standard library.
+
+Ubuntu 26.04 ships CMake 4, which rejects engine3's old `cmake_minimum_required`, so
+configure with `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`:
+
+```bash
+cd MMOCoreORB/build/unix/ninja
+cmake -G Ninja ../../.. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_NATIVE=OFF \
+  -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_BUILD_CLIENT=ON \
+  -DCOMPILE_TESTS=OFF -DRUN_GIT=OFF
+ninja core3 core3client
+```
+
+Do not check the repository out under a path containing `src/` above `MMOCoreORB`:
+CMake derives autogen paths by replacing `src/` in the absolute path. The server image
+on Tower builds with clang 19 on Debian bookworm.
+
+## Issues and planning
+
+Issues for game features, companions and the server live in this repository. Issues
+for the dungeon master live in `magaoidh-swg/openclaw-swg`. Both are on the org board
+[SWG](https://github.com/orgs/magaoidh-swg/projects/1).
+
 ## Not in this repository
 
 - Deployment, server configuration (for example the character limits) and the image
   build: `pjmagee/unraid`, `stacks/swgprecu`.
-- Issues and planning: `magaoidh-swg/swg-bots`.
+- The dungeon master (OpenClaw plugin, provisioning Lua, build and gear research):
+  `magaoidh-swg/openclaw-swg`.
