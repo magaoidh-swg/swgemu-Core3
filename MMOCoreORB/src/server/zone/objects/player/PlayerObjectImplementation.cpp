@@ -2591,6 +2591,11 @@ void PlayerObjectImplementation::markServerControlledOnline() {
 	onlineStatus = ONLINE;
 
 	clearPlayerBit(PlayerBitmasks::LD, true);
+
+	// Combat commands refuse a player flagged away from keyboard.
+	if (isAFK())
+		clearPlayerBit(PlayerBitmasks::AFK, true);
+
 	removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 	activateRecovery();
 }
