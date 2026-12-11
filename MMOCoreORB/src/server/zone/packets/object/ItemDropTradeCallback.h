@@ -12,6 +12,7 @@
 #include "server/zone/packets/trade/BeginTradeMessage.h"
 #include "ObjectControllerMessageCallback.h"
 #include "server/zone/objects/player/sessions/TradeSession.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 class ItemDropTradeCallback : public MessageCallback {
 	uint64 targetToTrade;
@@ -95,6 +96,7 @@ public:
 
 		// Set trade target ID to target creO
 		player->setTradeTargetID(targetToTrade);
+		CompanionManager::instance()->prepareCompanionTrade(player, targetPlayer);
 
 		// Send trade message
 		StringIdChatParameter stringIdReq("ui_trade", "requested_prose");

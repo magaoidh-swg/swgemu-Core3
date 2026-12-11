@@ -1,0 +1,117 @@
+/*
+				Copyright <SWGEmu>
+		See file COPYING for copying conditions.
+*/
+
+#ifndef COMPANIONMANAGER_H_
+#define COMPANIONMANAGER_H_
+
+#include "engine/engine.h"
+#include "server/zone/Zone.h"
+#include "server/zone/objects/scene/WorldCoordinates.h"
+#include "CompanionControlTask.h"
+
+struct lua_State;
+
+class CompanionRecord : public Object {
+public:
+	uint64 companionOid = 0;
+	uint64 ownerOid = 0;
+	String mode = "follow";
+	String stance = "assist";
+	Vector<String> rotation;
+	float range = 10.f;
+	Vector<String> heals;
+	int healThreshold = 0;
+	bool stowed = false;
+	int generation = 0;
+	bool moving = false;
+	bool pathFailing = false;
+	Time pathFailedSince;
+	bool pathSearched = false;
+	Time lastPathSearch;
+	int healWait = 0;
+	Vector3 pathGoal;
+	Vector<WorldCoordinates>* path = nullptr;
+	Reference<CompanionControlTask*> controlTask;
+
+	~CompanionRecord() {
+		if (path != nullptr) {
+			delete path;
+			path = nullptr;
+		}
+	}
+};
+
+class CompanionManager : public Singleton<CompanionManager>, public Object, public Logger {
+	Mutex mutex;
+	VectorMap<uint64, Reference<CompanionRecord*> > records;
+	SortedVector<uint64> dismissing;
+
+public:
+	CompanionManager();
+
+	static int maxCompanionsPerOwner();
+
+	void runControl(CompanionControlTask* task);
+	bool shouldReschedule(CreatureObject* companion, int generation);
+
+	bool dismissCompanion(CreatureObject* companion);
+	void dismissForLogin(CreatureObject* companion);
+	bool isDismissing(uint64 oid);
+	void dismissForOwner(CreatureObject* owner);
+	void dismissAll();
+	void dismissIfLeavingZone(SceneObject* sceneObject, const String& newTerrainName);
+
+	void stowCompanions(CreatureObject* owner);
+	void restoreStowedCompanions(CreatureObject* owner);
+
+	void handleDeath(CreatureObject* player, TangibleObject* attacker);
+
+	bool prepareCompanionTrade(CreatureObject* trader, CreatureObject* target);
+	void acceptCompanionTrade(CreatureObject* trader);
+	void verifyCompanionTrade(CreatureObject* trader);
+
+private:
+	bool dismissLocked(CreatureObject* companion);
+	void stowLocked(CreatureObject* companion);
+	bool beginDismissing(uint64 oid);
+	void endDismissing(uint64 oid);
+	Reference<CompanionRecord*> findRecord(uint64 companionOid);
+	Reference<CompanionRecord*> takeRecord(uint64 companionOid);
+	int countForOwner(uint64 ownerOid);
+	Vector<uint64> oidsForOwner(uint64 ownerOid);
+	bool ownsCharacter(uint32 accountId, uint64 characterOid, uint32 galaxyId);
+	bool placeBeside(CreatureObject* companion, CreatureObject* owner);
+	void bringBackAlive(CreatureObject* creature);
+	void revivePartial(CreatureObject* creature);
+	void startTask(CompanionRecord* record, CreatureObject* companion, CreatureObject* owner);
+	void tryJoinOwnerGroup(CreatureObject* owner, CreatureObject* companion);
+	int runCommand(CreatureObject* creature, const String& commandName, uint64 targetId, const UnicodeString& args);
+	bool validAttackTarget(CreatureObject* companion, SceneObject* target);
+	bool healthBelow(CreatureObject* creature, int thresholdPercent);
+	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
+	void assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
+	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
+	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
+	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);
+	void abortOpenTrade(CreatureObject* companion);
+
+	String spawnCompanion(CreatureObject* owner, uint64 characterOid, CreatureObject*& outCompanion);
+
+public:
+	static int luaGetAccountCharacters(lua_State* L);
+	static int luaSpawnCompanion(lua_State* L);
+	static int luaDismissCompanion(lua_State* L);
+	static int luaGetCompanions(lua_State* L);
+	static int luaGetCompanionOwner(lua_State* L);
+	static int luaSetCompanionMode(lua_State* L);
+	static int luaSetCompanionStance(lua_State* L);
+	static int luaSetCompanionRotation(lua_State* L);
+	static int luaSetCompanionHeals(lua_State* L);
+	static int luaCompanionPerform(lua_State* L);
+	static int luaGetCompanionState(lua_State* L);
+	static int luaReviveCompanion(lua_State* L);
+};
+
+#endif /* COMPANIONMANAGER_H_ */

@@ -6,6 +6,7 @@
  */
 
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include <utility>
 #include <mutex>
 
@@ -1251,7 +1252,7 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 			PlayerObject* attackerGhost = destructorCreature->getPlayerObject();
 			PlayerObject* victimGhost = playerCreature->getPlayerObject();
 
-			if (attackerGhost != nullptr && victimGhost != nullptr) {
+			if (attackerGhost != nullptr && victimGhost != nullptr && !victimGhost->isServerControlled()) {
 				FrsData* attackerData = attackerGhost->getFrsData();
 				int attackerCouncil = attackerData->getCouncilType();
 
@@ -1315,6 +1316,13 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureObject* player, int typeofdeath, bool isCombatAction) {
 	if (player == nullptr) {
 		error() << __FILE__ << ":" << __FUNCTION__ << "()" << " player is nullptr";
+		return;
+	}
+
+	auto companionGhost = player->getPlayerObject();
+
+	if (companionGhost != nullptr && companionGhost->isServerControlled()) {
+		CompanionManager::instance()->handleDeath(player, attacker);
 		return;
 	}
 
@@ -1575,6 +1583,13 @@ void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureO
 void PlayerManagerImplementation::sendActivateCloneRequest(CreatureObject* player, int typeofdeath) {
 	if (player == nullptr) {
 		error() << "Player is null in sendActivateCloneRequest";
+		return;
+	}
+
+	PlayerObject* controlledGhost = player->getPlayerObject();
+
+	if (controlledGhost != nullptr && controlledGhost->isServerControlled()) {
+		controlledGhost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 		return;
 	}
 
@@ -2843,6 +2858,8 @@ void PlayerManagerImplementation::handleAcceptTransactionMessage(CreatureObject*
 		AcceptTransactionMessage* msg = new AcceptTransactionMessage();
 		receiver->sendMessage(msg);
 	}
+
+	CompanionManager::instance()->acceptCompanionTrade(player);
 }
 
 void PlayerManagerImplementation::handleUnAcceptTransactionMessage(CreatureObject* player) {
@@ -3215,6 +3232,8 @@ void PlayerManagerImplementation::handleVerifyTradeMessage(CreatureObject* playe
 
 		receiver->setTradeTargetID(0);
 		player->setTradeTargetID(0);
+	} else {
+		CompanionManager::instance()->verifyCompanionTrade(player);
 	}
 }
 

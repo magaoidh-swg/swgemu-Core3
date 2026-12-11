@@ -24,6 +24,13 @@ bin/*sh
 bin/*out
 *test*
 *.sh
+# Source tests for the dungeon master and the Lua API generator.
+# The *test* rule above is for build products; these files are part of the fork.
+!utils/lua_api_reference/test_generate_lua_api.py
+!utils/dungeon_master_tests/
+!utils/dungeon_master_tests/test_dungeon_master.lua
+__pycache__/
+*.pyc
 build_temp
 *_includes
 html

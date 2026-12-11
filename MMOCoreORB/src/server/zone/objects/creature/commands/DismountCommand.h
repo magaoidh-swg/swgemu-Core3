@@ -10,6 +10,7 @@
 #include "templates/creature/SharedCreatureObjectTemplate.h"
 #include "server/zone/packets/object/DataTransform.h"
 #include "server/zone/packets/creature/CreatureObjectDeltaMessage3.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 class DismountCommand : public QueueCommand {
 	Vector<uint32> restrictedBuffCRCs;
@@ -120,6 +121,8 @@ public:
 				creature->sendMessage(delta3);
 			}
 		}
+
+		CompanionManager::instance()->restoreStowedCompanions(creature);
 
 		return SUCCESS;
 	}
