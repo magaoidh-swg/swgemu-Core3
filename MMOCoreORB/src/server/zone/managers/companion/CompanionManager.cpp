@@ -12,6 +12,7 @@
 #include "server/zone/Zone.h"
 #include "server/zone/ZoneServer.h"
 #include "server/zone/managers/collision/CollisionManager.h"
+#include "server/zone/managers/combat/CombatManager.h"
 #include "server/zone/managers/collision/PathFinderManager.h"
 #include "server/zone/managers/director/DirectorManager.h"
 #include "server/zone/managers/group/GroupManager.h"
@@ -267,7 +268,11 @@ void CompanionManager::revivePartial(CreatureObject* creature) {
 
 	creature->clearCombatState(true);
 	creature->setTargetID(0, true);
-	creature->setPosture(CreaturePosture::UPRIGHT, true, true);
+
+	if (creature->isFeigningDeath())
+		creature->removeFeignedDeath();
+	else
+		creature->setPosture(CreaturePosture::UPRIGHT, true, true);
 }
 
 bool CompanionManager::placeBeside(CreatureObject* companion, CreatureObject* owner) {
@@ -843,8 +848,19 @@ void CompanionManager::handleDeath(CreatureObject* player, TangibleObject* attac
 		player->clearCombatState(true);
 		player->clearDots();
 		player->clearQueueActions(false);
+
+		if (player->isFeigningDeath())
+			player->removeFeignedDeath();
+
 		player->setPosture(CreaturePosture::DEAD, true, true);
 		player->updateTimeOfDeath();
+
+		ThreatMap* threatMap = player->getThreatMap();
+
+		if (threatMap != nullptr)
+			threatMap->removeAll(true);
+
+		CombatManager::instance()->freeDuelList(player, false);
 		player->setTargetID(0, true);
 		player->dropFromDefenderLists();
 		player->clearBuffs(true, false);
