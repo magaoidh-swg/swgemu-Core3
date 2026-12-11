@@ -24,6 +24,7 @@
 #include "server/zone/managers/object/ObjectManager.h"
 #include "templates/manager/TemplateManager.h"
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include "server/zone/managers/director/DirectorManager.h"
 #include "server/zone/managers/collision/NavMeshManager.h"
 #include "server/zone/managers/name/NameManager.h"
@@ -903,6 +904,8 @@ void ServerCore::shutdown() {
 
 	if (zoneServer != nullptr) {
 		zoneServer->setServerStateShuttingDown();
+
+		CompanionManager::instance()->dismissAll();
 
 		Thread::sleep(2000);
 

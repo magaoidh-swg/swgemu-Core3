@@ -24,6 +24,7 @@ below in the same pull request.
 | Item stat setters for screenplays | Lua can set and read weapon stats (damage, speed, wound chance, costs, ranges, slicing, damage over time), armour stats (resists, effectiveness, encumbrance, slicing), pharmaceutical stats (power, charges, range, area, skill required), lightsaber blade colour and crystal damage, crafter name and id, skill mods on wearables, and create an item's child objects. Used to issue gear with exact stats. | `server/zone/objects/tangible/**/Lua*Object.*`, `managers/director/DirectorManager.cpp` |
 | Group join without an invite | Lua globals `forceGroupJoin(pLeader, pMember)` and `forceGroupLeave(pMember)`: put a player in another player's group, or take them out, with no invite window. | `managers/director/DirectorManager.cpp` |
 | Screenplay entries on a player's radial | `PlayerObjectMenuComponent` calls the Lua table `CompanionPlayerMenu`, when one is defined, to add entries to the radial of a player character and to handle radial ids 68 to 77. Stock entries are unchanged. | `objects/player/components/PlayerObjectMenuComponent.cpp` |
+| Server-driven companions | Lua can list an account's characters and spawn one of them beside the caller. The server places that real character in the world with no client and drives follow or stay, the owner's group, assist or passive combat, a weapon-checked rotation, healing, performances, and same-account trade. Mounting stows them and dismounting brings them back. A dead companion is not cloned and takes no faction or rating penalty; the owner revives them. Cap: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3). | `managers/companion/`, `objects/player/PlayerObject.idl` |
 
 ### Headless client (`core3client`, `MMOCoreORB/src/client`)
 
@@ -40,15 +41,14 @@ and be driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 | Gear, performance, assist | Equips items, reports entertainer performance state, attacks the leader's target. |
 | Vehicles | Calls, mounts and rides a vehicle, and mounts when the leader does. |
 
-The client was built to run companion characters. That use is being replaced by
-server-driven companions (below); the client remains useful for creating characters
-and for automated tests against a server.
+The client was built to run companion characters. That use is replaced by
+server-driven companions in the server table above. The client remains useful for
+creating characters and for automated tests against a server.
 
 ## In progress
 
 | Feature | State |
 |---|---|
-| Server-driven companions | A player calls another character of their own account as a companion. The server puts the real character in the world with no client and drives it: follow, group, assist or passive, a rotation from profession and weapon, healing, performances, trade with its owner, put away on mount and returned on dismount, revive by the owner. Being implemented on `server/companion-controller`. |
 | Companion screenplay | Datapad entries for the account's other characters, profession-dependent radial entries, rotation and heal lists built from the character's abilities, and training a companion at a profession trainer. Being implemented on `server/companion-screenplay-v2`. |
 
 ## Not in this repository

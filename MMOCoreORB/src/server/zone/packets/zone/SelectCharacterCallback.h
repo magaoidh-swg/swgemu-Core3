@@ -22,6 +22,7 @@
 #include "server/zone/managers/collision/CollisionManager.h"
 #include "templates/params/creature/PlayerArrangement.h"
 #include "server/zone/packets/object/DataTransform.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 #ifdef WITH_SWGREALMS_API
 #include "server/login/SWGRealmsAPI.h"
@@ -444,6 +445,11 @@ public:
 			CreatureObject* player = obj->asCreatureObject();
 
 			Locker _locker(player);
+
+			PlayerObject* loggingGhost = player->getPlayerObject();
+
+			if (loggingGhost != nullptr && loggingGhost->isServerControlled())
+				CompanionManager::instance()->dismissCompanion(player);
 
 			ManagedReference<ZoneClientSession*> oldClient = player->getClient();
 

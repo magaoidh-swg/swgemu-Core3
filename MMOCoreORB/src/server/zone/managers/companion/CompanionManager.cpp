@@ -1,0 +1,1950 @@
+/*
+				Copyright <SWGEmu>
+		See file COPYING for copying conditions.
+*/
+
+#include "CompanionManager.h"
+
+#include "conf/ConfigManager.h"
+#include "server/ServerCore.h"
+#include "server/login/account/AccountManager.h"
+#include "server/login/objects/CharacterList.h"
+#include "server/zone/Zone.h"
+#include "server/zone/ZoneServer.h"
+#include "server/zone/managers/collision/CollisionManager.h"
+#include "server/zone/managers/collision/PathFinderManager.h"
+#include "server/zone/managers/director/DirectorManager.h"
+#include "server/zone/managers/group/GroupManager.h"
+#include "server/zone/managers/objectcontroller/ObjectController.h"
+#include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/skill/SkillModManager.h"
+#include "server/zone/objects/cell/CellObject.h"
+#include "server/zone/objects/creature/CreatureObject.h"
+#include "server/zone/objects/creature/commands/CombatQueueCommand.h"
+#include "server/zone/objects/creature/commands/QueueCommand.h"
+#include "server/zone/objects/group/GroupObject.h"
+#include "server/zone/objects/player/PlayerObject.h"
+#include "server/zone/objects/player/sessions/TradeSession.h"
+#include "server/zone/objects/player/sui/SuiWindowType.h"
+#include "server/zone/objects/scene/SceneObject.h"
+#include "server/zone/packets/trade/AcceptTransactionMessage.h"
+#include "templates/params/creature/CreatureAttribute.h"
+
+namespace {
+	const float kFollowGap = 2.f;
+	const float kTeleportDistance = 64.f;
+	const int kPathFailMs = 5000;
+	const int kTickMs = 100;
+	const float kReviveDistance = 5.f;
+	const int kRevivePercent = 35;
+	const float kDefaultRange = 10.f;
+
+	CreatureObject* creatureArgument(lua_State* L, int index) {
+		if (!lua_islightuserdata(L, index))
+			return nullptr;
+
+		return static_cast<CreatureObject*>(lua_touserdata(L, index));
+	}
+
+	bool readStringList(lua_State* L, int index, Vector<String>& out) {
+		if (!lua_istable(L, index))
+			return false;
+
+		for (int i = 1; i <= 64; ++i) {
+			lua_rawgeti(L, index, i);
+
+			if (lua_isnil(L, -1)) {
+				lua_pop(L, 1);
+				break;
+			}
+
+			if (lua_isstring(L, -1)) {
+				const char* value = lua_tostring(L, -1);
+
+				if (value != nullptr)
+					out.add(value);
+			}
+
+			lua_pop(L, 1);
+		}
+
+		return true;
+	}
+
+	struct OwnerView {
+		Vector3 local;
+		Vector3 world;
+		float heading = 0.f;
+		float currentSpeed = 0.f;
+		float runSpeed = 0.f;
+		ManagedReference<CellObject*> cell;
+		Zone* zone = nullptr;
+		ManagedReference<GroupObject*> group;
+		uint64 targetId = 0;
+		Vector<uint64> defenderIds;
+		bool dead = false;
+		bool incapacitated = false;
+	};
+}
+
+CompanionManager::CompanionManager() : Logger("CompanionManager") {
+	records.setNullValue(nullptr);
+	records.setNoDuplicateInsertPlan();
+}
+
+int CompanionManager::maxCompanionsPerOwner() {
+	return ConfigManager::instance()->getInt("Core3.CompanionManager.MaxCompanionsPerOwner", 3);
+}
+
+Reference<CompanionRecord*> CompanionManager::findRecord(uint64 companionOid) {
+	if (!records.contains(companionOid))
+		return nullptr;
+
+	return records.get(companionOid);
+}
+
+Reference<CompanionRecord*> CompanionManager::takeRecord(uint64 companionOid) {
+	Reference<CompanionRecord*> record = findRecord(companionOid);
+
+	if (record != nullptr) {
+		record->generation++;
+		records.drop(companionOid);
+	}
+
+	return record;
+}
+
+int CompanionManager::countForOwner(uint64 ownerOid) {
+	int count = 0;
+
+	for (int i = 0; i < records.size(); ++i) {
+		auto record = records.elementAt(i).getValue();
+
+		if (record != nullptr && record->ownerOid == ownerOid)
+			count++;
+	}
+
+	return count;
+}
+
+Vector<uint64> CompanionManager::oidsForOwner(uint64 ownerOid) {
+	Vector<uint64> oids;
+
+	for (int i = 0; i < records.size(); ++i) {
+		auto record = records.elementAt(i).getValue();
+
+		if (record != nullptr && record->ownerOid == ownerOid)
+			oids.add(record->companionOid);
+	}
+
+	return oids;
+}
+
+bool CompanionManager::ownsCharacter(uint32 accountId, uint64 characterOid, uint32 galaxyId) {
+	Reference<Account*> account = AccountManager::getAccount(accountId, true);
+
+	if (account == nullptr)
+		return false;
+
+	account->updateCharacters();
+
+	Reference<CharacterList*> list = account->getCharacterList();
+
+	if (list == nullptr)
+		return false;
+
+	for (int i = 0; i < list->size(); ++i) {
+		CharacterListEntry entry = list->get(i);
+
+		if (entry.getObjectID() == characterOid && (uint32)entry.getGalaxyID() == galaxyId)
+			return true;
+	}
+
+	return false;
+}
+
+bool CompanionManager::shouldReschedule(CreatureObject* companion, int generation) {
+	if (companion == nullptr)
+		return false;
+
+	Locker guard(&mutex);
+	auto record = findRecord(companion->getObjectID());
+
+	return record != nullptr && !record->stowed && record->generation == generation;
+}
+
+void CompanionManager::bringBackAlive(CreatureObject* creature) {
+	if (creature == nullptr || (!creature->isDead() && !creature->isIncapacitated()))
+		return;
+
+	int health = creature->getMaxHAM(CreatureAttribute::HEALTH);
+	int action = creature->getMaxHAM(CreatureAttribute::ACTION);
+	int mind = creature->getMaxHAM(CreatureAttribute::MIND);
+
+	creature->setHAM(CreatureAttribute::HEALTH, health > 0 ? health : 1, true);
+	creature->setHAM(CreatureAttribute::ACTION, action > 0 ? action : 1, true);
+	creature->setHAM(CreatureAttribute::MIND, mind > 0 ? mind : 1, true);
+
+	auto ghost = creature->getPlayerObject();
+
+	if (ghost != nullptr) {
+		ghost->setCloning(false);
+		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+		ghost->resetIncapacitationTimes();
+	}
+
+	Reference<Task*> incapTask = creature->getPendingTask("incapacitationRecovery");
+
+	if (incapTask != nullptr) {
+		incapTask->cancel();
+		creature->removePendingTask("incapacitationRecovery");
+	}
+
+	if (creature->isFeigningDeath())
+		creature->removeFeignedDeath();
+	else
+		creature->setPosture(CreaturePosture::UPRIGHT, true, true);
+}
+
+void CompanionManager::revivePartial(CreatureObject* creature) {
+	int health = Math::max(1, creature->getMaxHAM(CreatureAttribute::HEALTH) * kRevivePercent / 100);
+	int action = Math::max(1, creature->getMaxHAM(CreatureAttribute::ACTION) * kRevivePercent / 100);
+	int mind = Math::max(1, creature->getMaxHAM(CreatureAttribute::MIND) * kRevivePercent / 100);
+
+	creature->setHAM(CreatureAttribute::HEALTH, health, true);
+	creature->setHAM(CreatureAttribute::ACTION, action, true);
+	creature->setHAM(CreatureAttribute::MIND, mind, true);
+
+	auto ghost = creature->getPlayerObject();
+
+	if (ghost != nullptr) {
+		ghost->setCloning(false);
+		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+	}
+
+	creature->clearCombatState(true);
+	creature->setTargetID(0, true);
+	creature->setPosture(CreaturePosture::UPRIGHT, true, true);
+}
+
+bool CompanionManager::placeBeside(CreatureObject* companion, CreatureObject* owner) {
+	if (companion == nullptr || owner == nullptr || !companion->isLockedByCurrentThread())
+		return false;
+
+	Zone* zone = nullptr;
+	ManagedReference<CellObject*> cell;
+	float x = 0.f;
+	float y = 0.f;
+	float z = 0.f;
+	float heading = 0.f;
+
+	{
+		Locker ownerLock(owner, companion);
+
+		zone = owner->getZone();
+
+		if (zone == nullptr || zone->isSpaceZone())
+			return false;
+
+		heading = owner->getDirection()->getRadians();
+		x = owner->getPositionX() - Math::sin(heading) * kFollowGap;
+		y = owner->getPositionY() - Math::cos(heading) * kFollowGap;
+
+		ManagedReference<SceneObject*> parent = owner->getParent().get();
+
+		if (parent != nullptr && parent->isCellObject()) {
+			cell = cast<CellObject*>(parent.get());
+			z = owner->getPositionZ();
+		}
+	}
+
+	if (cell == nullptr && zone != nullptr)
+		z = CollisionManager::getWorldFloorCollision(x, y, zone, false);
+
+	companion->initializePosition(x, z, y);
+	companion->setDirection(heading);
+	companion->setMovementCounter(0);
+	companion->setCurrentSpeed(0.f);
+	companion->updateLocomotion();
+
+	if (cell != nullptr) {
+		if (companion->getParent().get() != cell) {
+			if (!cell->transferObject(companion, -1, true))
+				return false;
+		} else {
+			companion->setPosition(x, z, y);
+			companion->incrementMovementCounter();
+			companion->updateZoneWithParent(cell, false, true);
+		}
+
+		return companion->getZone() != nullptr;
+	}
+
+	if (companion->getParent() != nullptr || companion->getZone() == nullptr) {
+		if (!zone->transferObject(companion, -1, true))
+			return false;
+	} else {
+		companion->setPosition(x, z, y);
+		companion->incrementMovementCounter();
+		companion->updateZone(false, true);
+	}
+
+	return companion->getZone() != nullptr;
+}
+
+void CompanionManager::teleportBeside(CreatureObject* companion, CreatureObject* owner) {
+	placeBeside(companion, owner);
+}
+
+bool CompanionManager::dismissLocked(CreatureObject* companion) {
+	if (companion == nullptr)
+		return false;
+
+	Reference<CompanionRecord*> record;
+	bool stowed = false;
+
+	{
+		Locker guard(&mutex);
+		record = takeRecord(companion->getObjectID());
+
+		if (record != nullptr) {
+			stowed = record->stowed;
+
+			if (record->controlTask != nullptr) {
+				record->controlTask->cancel();
+				record->controlTask = nullptr;
+			}
+		}
+	}
+
+	auto ghost = companion->getPlayerObject();
+
+	if (record == nullptr && (ghost == nullptr || !ghost->isServerControlled()))
+		return false;
+
+	if (!stowed && (companion->isDead() || companion->isIncapacitated()))
+		bringBackAlive(companion);
+
+	if (!stowed && ghost != nullptr && companion->getZone() != nullptr)
+		ghost->unload();
+
+	if (ghost != nullptr) {
+		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+		ghost->stopRecoveryEvent();
+		ghost->setOffline();
+		ghost->setServerControlled(false);
+	}
+
+	auto zoneServer = companion->getZoneServer();
+
+	if (zoneServer != nullptr)
+		zoneServer->updateObjectToDatabase(companion);
+
+	return true;
+}
+
+bool CompanionManager::dismissCompanion(CreatureObject* companion) {
+	if (companion == nullptr)
+		return false;
+
+	if (companion->isLockedByCurrentThread())
+		return dismissLocked(companion);
+
+	Locker lock(companion);
+
+	return dismissLocked(companion);
+}
+
+void CompanionManager::stowLocked(CreatureObject* companion) {
+	if (companion == nullptr)
+		return;
+
+	{
+		Locker guard(&mutex);
+		auto record = findRecord(companion->getObjectID());
+
+		if (record == nullptr || record->stowed)
+			return;
+
+		record->generation++;
+		record->stowed = true;
+		record->moving = false;
+		record->pathFailing = false;
+
+		if (record->path != nullptr) {
+			delete record->path;
+			record->path = nullptr;
+		}
+
+		if (record->controlTask != nullptr) {
+			record->controlTask->cancel();
+			record->controlTask = nullptr;
+		}
+	}
+
+	if (companion->isDead() || companion->isIncapacitated())
+		bringBackAlive(companion);
+
+	auto ghost = companion->getPlayerObject();
+
+	if (ghost != nullptr && companion->getZone() != nullptr)
+		ghost->unload();
+
+	if (ghost != nullptr) {
+		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+		ghost->stopRecoveryEvent();
+		ghost->setOffline();
+	}
+
+	auto zoneServer = companion->getZoneServer();
+
+	if (zoneServer != nullptr)
+		zoneServer->updateObjectToDatabase(companion);
+}
+
+void CompanionManager::dismissForOwner(CreatureObject* owner) {
+	if (owner == nullptr)
+		return;
+
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&mutex);
+		oids = oidsForOwner(owner->getObjectID());
+	}
+
+	auto zoneServer = owner->getZoneServer();
+
+	for (int i = 0; i < oids.size(); ++i) {
+		ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(oids.get(i)) : nullptr;
+		CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+		if (companion == nullptr) {
+			Locker guard(&mutex);
+			takeRecord(oids.get(i));
+			continue;
+		}
+
+		if (owner->isLockedByCurrentThread()) {
+			Locker clock(companion, owner);
+			dismissLocked(companion);
+		} else {
+			Locker lock(companion);
+			dismissLocked(companion);
+		}
+	}
+}
+
+void CompanionManager::dismissAll() {
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&mutex);
+
+		for (int i = 0; i < records.size(); ++i)
+			oids.add(records.elementAt(i).getKey());
+	}
+
+	auto zoneServer = ServerCore::getZoneServer();
+
+	for (int i = 0; i < oids.size(); ++i) {
+		ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(oids.get(i)) : nullptr;
+		CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+		if (companion != nullptr)
+			dismissCompanion(companion);
+		else {
+			Locker guard(&mutex);
+			takeRecord(oids.get(i));
+		}
+	}
+}
+
+void CompanionManager::dismissIfLeavingZone(SceneObject* sceneObject, const String& newTerrainName) {
+	if (sceneObject == nullptr || !sceneObject->isPlayerCreature())
+		return;
+
+	CreatureObject* creature = sceneObject->asCreatureObject();
+
+	if (creature == nullptr)
+		return;
+
+	auto ghost = creature->getPlayerObject();
+
+	if (ghost == nullptr || ghost->isServerControlled())
+		return;
+
+	Zone* zone = creature->getZone();
+
+	if (zone == nullptr || zone->getZoneName() == newTerrainName)
+		return;
+
+	dismissForOwner(creature);
+}
+
+void CompanionManager::stowCompanions(CreatureObject* owner) {
+	if (owner == nullptr)
+		return;
+
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&mutex);
+
+		for (int i = 0; i < records.size(); ++i) {
+			auto record = records.elementAt(i).getValue();
+
+			if (record != nullptr && record->ownerOid == owner->getObjectID() && !record->stowed)
+				oids.add(record->companionOid);
+		}
+	}
+
+	auto zoneServer = owner->getZoneServer();
+
+	for (int i = 0; i < oids.size(); ++i) {
+		ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(oids.get(i)) : nullptr;
+		CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+		if (companion == nullptr)
+			continue;
+
+		if (owner->isLockedByCurrentThread()) {
+			Locker clock(companion, owner);
+			stowLocked(companion);
+		} else {
+			Locker lock(companion);
+			stowLocked(companion);
+		}
+	}
+}
+
+void CompanionManager::startTask(CompanionRecord* record, CreatureObject* companion, CreatureObject* owner) {
+	if (record == nullptr || companion == nullptr || owner == nullptr)
+		return;
+
+	Reference<CompanionControlTask*> task = new CompanionControlTask(companion, owner, record->generation);
+	record->controlTask = task;
+	task->schedule(kTickMs);
+}
+
+void CompanionManager::restoreStowedCompanions(CreatureObject* owner) {
+	if (owner == nullptr || owner->isRidingMount())
+		return;
+
+	auto ownerGhost = owner->getPlayerObject();
+
+	if (ownerGhost == nullptr || ownerGhost->isServerControlled() || !ownerGhost->isOnline())
+		return;
+
+	if (owner->getZone() == nullptr || owner->getZone()->isSpaceZone())
+		return;
+
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&mutex);
+
+		for (int i = 0; i < records.size(); ++i) {
+			auto record = records.elementAt(i).getValue();
+
+			if (record != nullptr && record->ownerOid == owner->getObjectID() && record->stowed)
+				oids.add(record->companionOid);
+		}
+	}
+
+	auto zoneServer = owner->getZoneServer();
+
+	for (int i = 0; i < oids.size(); ++i) {
+		ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(oids.get(i)) : nullptr;
+		CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+		if (companion == nullptr) {
+			Locker guard(&mutex);
+			takeRecord(oids.get(i));
+			continue;
+		}
+
+		{
+			Locker lock(companion);
+
+			if (companion->getClient() != nullptr || (companion->getZone() != nullptr)) {
+				dismissLocked(companion);
+				continue;
+			}
+
+			if (companion->isDead() || companion->isIncapacitated())
+				bringBackAlive(companion);
+
+			if (!placeBeside(companion, owner))
+				continue;
+
+			auto ghost = companion->getPlayerObject();
+
+			if (ghost == nullptr)
+				continue;
+
+			ghost->markServerControlledOnline();
+
+			Locker guard(&mutex);
+			auto record = findRecord(companion->getObjectID());
+
+			if (record == nullptr)
+				continue;
+
+			record->stowed = false;
+			record->generation++;
+			record->moving = false;
+			record->pathFailing = false;
+			startTask(record, companion, owner);
+		}
+
+		tryJoinOwnerGroup(owner, companion);
+	}
+}
+
+void CompanionManager::tryJoinOwnerGroup(CreatureObject* owner, CreatureObject* companion) {
+	if (owner == nullptr || companion == nullptr)
+		return;
+
+	if (!owner->isOnline() || !companion->isOnline())
+		return;
+
+	if (owner->getZone() == nullptr || companion->getZone() == nullptr)
+		return;
+
+	ManagedReference<GroupObject*> memberGroup = companion->getGroup();
+
+	if (memberGroup != nullptr) {
+		bool withOwner = false;
+
+		{
+			Locker groupLock(memberGroup);
+			withOwner = memberGroup->hasMember(owner);
+		}
+
+		if (withOwner)
+			return;
+
+		Locker lock(companion);
+		memberGroup = companion->getGroup();
+
+		if (memberGroup != nullptr)
+			GroupManager::instance()->leaveGroup(memberGroup, companion);
+	}
+
+	ManagedReference<GroupObject*> ownerGroup = owner->getGroup();
+
+	if (ownerGroup != nullptr) {
+		Locker groupLock(ownerGroup);
+
+		if (ownerGroup->getLeaderID() != owner->getObjectID() || ownerGroup->getGroupSize() >= 20)
+			return;
+	}
+
+	{
+		Locker lock(companion);
+		companion->updateGroupInviterID(owner->getObjectID(), false);
+	}
+
+	GroupManager::instance()->joinGroup(companion);
+}
+
+String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterOid, CreatureObject*& outCompanion) {
+	outCompanion = nullptr;
+
+	if (owner == nullptr || !owner->isPlayerCreature())
+		return "invalid owner";
+
+	auto ownerGhost = owner->getPlayerObject();
+
+	if (ownerGhost == nullptr || ownerGhost->isServerControlled())
+		return "invalid owner";
+
+	if (owner->getObjectID() == characterOid)
+		return "the owner itself";
+
+	Zone* ownerZone = owner->getZone();
+
+	if (ownerZone == nullptr || ownerZone->isSpaceZone())
+		return "owner not in a ground zone";
+
+	auto zoneServer = owner->getZoneServer();
+
+	if (zoneServer == nullptr)
+		return "invalid owner";
+
+	{
+		Locker guard(&mutex);
+
+		if (findRecord(characterOid) != nullptr)
+			return "already called";
+
+		if (countForOwner(owner->getObjectID()) >= maxCompanionsPerOwner())
+			return "per-owner cap reached";
+	}
+
+	ManagedReference<SceneObject*> object = zoneServer->getObject(characterOid, true);
+
+	if (object == nullptr || !object->isPlayerCreature())
+		return "character not found";
+
+	CreatureObject* companion = object->asCreatureObject();
+	auto ghost = companion != nullptr ? companion->getPlayerObject() : nullptr;
+
+	if (companion == nullptr || ghost == nullptr)
+		return "character not found";
+
+	if (ghost->getAccountID() != ownerGhost->getAccountID())
+		return "different account";
+
+	if (!ownsCharacter(ownerGhost->getAccountID(), characterOid, zoneServer->getGalaxyID()))
+		return "character not found";
+
+	if (companion->getClient() != nullptr || companion->getZone() != nullptr)
+		return "already in the world or has a client";
+
+	{
+		Locker lock(companion);
+
+		if (companion->getClient() != nullptr || companion->getZone() != nullptr)
+			return "already in the world or has a client";
+
+		if (companion->isDead() || companion->isIncapacitated())
+			bringBackAlive(companion);
+
+		if (!placeBeside(companion, owner))
+			return "could not place companion";
+
+		ghost->markServerControlledOnline();
+	}
+
+	bool accepted = false;
+
+	{
+		Locker guard(&mutex);
+
+		if (findRecord(characterOid) != nullptr || countForOwner(owner->getObjectID()) >= maxCompanionsPerOwner()) {
+			accepted = false;
+		} else {
+			Reference<CompanionRecord*> record = new CompanionRecord();
+			record->companionOid = characterOid;
+			record->ownerOid = owner->getObjectID();
+			record->mode = "follow";
+			record->stance = "assist";
+			record->range = kDefaultRange;
+			record->generation = 1;
+			records.put(characterOid, record);
+			startTask(record, companion, owner);
+			accepted = true;
+		}
+	}
+
+	if (!accepted) {
+		dismissCompanion(companion);
+		return "per-owner cap reached";
+	}
+
+	tryJoinOwnerGroup(owner, companion);
+	outCompanion = companion;
+
+	return "";
+}
+
+void CompanionManager::handleDeath(CreatureObject* player, TangibleObject* attacker) {
+	if (player == nullptr)
+		return;
+
+	auto apply = [&]() {
+		player->clearCombatState(true);
+		player->clearDots();
+		player->clearQueueActions(false);
+		player->setPosture(CreaturePosture::DEAD, true, true);
+		player->updateTimeOfDeath();
+		player->setTargetID(0, true);
+		player->dropFromDefenderLists();
+		player->clearBuffs(true, false);
+
+		auto ghost = player->getPlayerObject();
+
+		if (ghost != nullptr) {
+			ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+			ghost->resetIncapacitationTimes();
+			ghost->setCloning(false);
+		}
+
+		Reference<Task*> incapTask = player->getPendingTask("incapacitationRecovery");
+
+		if (incapTask != nullptr) {
+			incapTask->cancel();
+			player->removePendingTask("incapacitationRecovery");
+		}
+	};
+
+	if (player->isLockedByCurrentThread())
+		apply();
+	else {
+		Locker lock(player);
+		apply();
+	}
+
+	if (attacker == nullptr || attacker == player)
+		return;
+
+	auto removeDefender = [&]() {
+		auto defenders = attacker->getDefenderList();
+
+		if (defenders != nullptr && defenders->contains(player))
+			attacker->removeDefender(player);
+
+		defenders = attacker->getDefenderList();
+
+		if (defenders != nullptr && defenders->size() == 0)
+			attacker->clearCombatState(false);
+	};
+
+	if (attacker->isLockedByCurrentThread())
+		removeDefender();
+	else if (player->isLockedByCurrentThread()) {
+		Locker clock(attacker, player);
+		removeDefender();
+	} else {
+		Locker lock(attacker);
+		removeDefender();
+	}
+}
+
+int CompanionManager::runCommand(CreatureObject* creature, const String& commandName, uint64 targetId, const UnicodeString& args) {
+	if (creature == nullptr || commandName.isEmpty())
+		return QueueCommand::GENERALERROR;
+
+	auto zoneServer = creature->getZoneServer();
+
+	if (zoneServer == nullptr)
+		return QueueCommand::GENERALERROR;
+
+	auto objectController = zoneServer->getObjectController();
+
+	if (objectController == nullptr)
+		return QueueCommand::GENERALERROR;
+
+	const QueueCommand* queueCommand = objectController->getQueueCommand(commandName);
+
+	if (queueCommand == nullptr)
+		return QueueCommand::GENERALERROR;
+
+	const String& characterAbility = queueCommand->getCharacterAbility();
+
+	if (characterAbility.length() > 1) {
+		auto ghost = creature->getPlayerObject();
+
+		if (ghost == nullptr || !ghost->hasAbility(characterAbility))
+			return QueueCommand::GENERALERROR;
+	}
+
+	if (queueCommand->getCommandGroup() == 0xe1c9a54a && queueCommand->getQueueCommandName() != "attack")
+		return QueueCommand::GENERALERROR;
+
+	if (queueCommand->requiresAdmin())
+		return QueueCommand::GENERALERROR;
+
+	auto combatCommand = dynamic_cast<const CombatQueueCommand*>(queueCommand);
+
+	if (combatCommand != nullptr) {
+		auto weapon = creature->getWeapon();
+
+		if (weapon == nullptr || (combatCommand->getWeaponType() & weapon->getWeaponBitmask()) == 0)
+			return QueueCommand::INVALIDWEAPON;
+	}
+
+	for (int i = 0; i < queueCommand->getSkillModSize(); ++i) {
+		String skillMod;
+		int value = queueCommand->getSkillMod(i, skillMod);
+		creature->addSkillMod(SkillModManager::ABILITYBONUS, skillMod, value, false);
+	}
+
+	int errorNumber = queueCommand->doQueueCommand(creature, targetId, args);
+
+	for (int i = 0; i < queueCommand->getSkillModSize(); ++i) {
+		String skillMod;
+		int value = queueCommand->getSkillMod(i, skillMod);
+		creature->addSkillMod(SkillModManager::ABILITYBONUS, skillMod, -value, false);
+	}
+
+	if (errorNumber != QueueCommand::SUCCESS) {
+		queueCommand->onFail(0, creature, (uint32)errorNumber);
+		return errorNumber;
+	}
+
+	float duration = 0.f;
+
+	if (queueCommand->getDefaultPriority() != QueueCommand::IMMEDIATE)
+		duration = queueCommand->getCommandDuration(creature, args);
+
+	queueCommand->onComplete(0, creature, duration);
+
+	return QueueCommand::SUCCESS;
+}
+
+bool CompanionManager::validAttackTarget(CreatureObject* companion, SceneObject* target) {
+	if (companion == nullptr || target == nullptr || target == companion)
+		return false;
+
+	if (target->isPlayerCreature())
+		return false;
+
+	auto tangible = target->asTangibleObject();
+
+	if (tangible == nullptr)
+		return false;
+
+	if (target->isCreatureObject()) {
+		auto creature = target->asCreatureObject();
+
+		if (creature == nullptr || creature->isDead() || creature->isIncapacitated())
+			return false;
+	} else if (tangible->isDestroyed()) {
+		return false;
+	}
+
+	return tangible->isAttackableBy(companion);
+}
+
+bool CompanionManager::healthBelow(CreatureObject* creature, int thresholdPercent) {
+	if (creature == nullptr || thresholdPercent <= 0 || creature->isDead() || creature->isIncapacitated())
+		return false;
+
+	int maxHealth = creature->getMaxHAM(CreatureAttribute::HEALTH);
+
+	if (maxHealth <= 0)
+		return false;
+
+	float percent = (100.f * creature->getHAM(CreatureAttribute::HEALTH)) / (float)maxHealth;
+
+	return percent < (float)thresholdPercent;
+}
+
+bool CompanionManager::tryHeal(CreatureObject* companion, CreatureObject* patient, CompanionRecord* record) {
+	if (companion == nullptr || patient == nullptr || record == nullptr)
+		return false;
+
+	for (int i = 0; i < record->heals.size(); ++i) {
+		int result = runCommand(companion, record->heals.get(i), patient->getObjectID(), "");
+
+		if (result == QueueCommand::SUCCESS)
+			return true;
+	}
+
+	return false;
+}
+
+void CompanionManager::assist(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, float rangeToTarget, uint64 targetId) {
+	if (companion == nullptr || record == nullptr)
+		return;
+
+	(void)owner;
+
+	if (record->stance != "assist") {
+		if (companion->getTargetID() != 0)
+			companion->setTargetID(0, true);
+
+		if (companion->getCommandQueueSize() > 0)
+			companion->clearQueueActions(false);
+
+		return;
+	}
+
+	if (targetId == 0) {
+		if (companion->getTargetID() != 0)
+			companion->setTargetID(0, true);
+
+		return;
+	}
+
+	if (companion->getTargetID() != targetId)
+		companion->setTargetID(targetId, true);
+
+	if (rangeToTarget > record->range)
+		return;
+
+	if (!companion->isNextActionPast() || companion->getCommandQueueSize() != 0)
+		return;
+
+	for (int i = 0; i < record->rotation.size(); ++i) {
+		int result = runCommand(companion, record->rotation.get(i), targetId, "");
+
+		if (result == QueueCommand::INVALIDWEAPON || result == QueueCommand::GENERALERROR)
+			continue;
+
+		break;
+	}
+}
+
+void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop) {
+	if (companion == nullptr || record == nullptr)
+		return;
+
+	if (forceStop || speed <= 0.05f) {
+		if (record->moving || companion->getCurrentSpeed() > 0.1f) {
+			companion->setCurrentSpeed(0.f);
+			companion->updateLocomotion();
+			companion->incrementMovementCounter();
+
+			ManagedReference<SceneObject*> parent = companion->getParent().get();
+
+			if (parent != nullptr && parent->isCellObject())
+				companion->updateZoneWithParent(parent, true, true);
+			else
+				companion->updateZone(true, true);
+		}
+
+		record->moving = false;
+		record->pathFailing = false;
+
+		if (record->path != nullptr) {
+			delete record->path;
+			record->path = nullptr;
+		}
+
+		return;
+	}
+
+	if (record->path == nullptr || record->pathGoal.squaredDistanceTo(goalLocal) > (1.5f * 1.5f) || (record->path->size() > 0 && record->path->get(record->path->size() - 1).getCell() != goalCell)) {
+		if (record->path != nullptr) {
+			delete record->path;
+			record->path = nullptr;
+		}
+
+		WorldCoordinates start(companion);
+		WorldCoordinates end(goalLocal, goalCell);
+		record->path = PathFinderManager::instance()->findPath(start, end, zone);
+		record->pathGoal = goalLocal;
+
+		if (record->path != nullptr && record->path->size() >= 2)
+			PathFinderManager::instance()->filterPastPoints(record->path, companion);
+	}
+
+	if (record->path == nullptr || record->path->size() < 2) {
+		if (!record->pathFailing) {
+			record->pathFailing = true;
+			record->pathFailedSince.updateToCurrentTime();
+		}
+
+		return;
+	}
+
+	record->pathFailing = false;
+	WorldCoordinates next = record->path->get(1);
+	CellObject* nextCell = next.getCell();
+	ManagedReference<SceneObject*> currentParent = companion->getParent().get();
+	uint64 currentParentId = (currentParent != nullptr && currentParent->isCellObject()) ? currentParent->getObjectID() : 0;
+	uint64 nextParentId = nextCell != nullptr ? nextCell->getObjectID() : 0;
+	Vector3 currentPosition = companion->getPosition();
+
+	if (currentParentId != nextParentId && nextParentId > 0 && nextCell != nullptr) {
+		ManagedReference<SceneObject*> cellParent = nextCell->getParent().get();
+
+		if (cellParent != nullptr)
+			currentPosition = PathFinderManager::transformToModelSpace(currentPosition, cellParent);
+	}
+
+	float dx = next.getX() - currentPosition.getX();
+	float dy = next.getY() - currentPosition.getY();
+	float distance = Math::sqrt(dx * dx + dy * dy);
+	float step = speed * (kTickMs / 1000.f);
+	Vector3 newPosition;
+	bool reached = false;
+
+	if (distance <= step || distance < 0.05f) {
+		newPosition.setX(next.getX());
+		newPosition.setY(next.getY());
+		reached = true;
+	} else if (currentParentId == nextParentId) {
+		newPosition.setX(currentPosition.getX() + step * dx / distance);
+		newPosition.setY(currentPosition.getY() + step * dy / distance);
+	} else {
+		newPosition.setX(next.getX());
+		newPosition.setY(next.getY());
+		reached = true;
+	}
+
+	if (nextCell == nullptr && zone != nullptr)
+		newPosition.setZ(CollisionManager::getWorldFloorCollision(newPosition.getX(), newPosition.getY(), zone, false));
+	else
+		newPosition.setZ(next.getZ());
+
+	if (distance > 0.05f) {
+		float directionAngle = atan2(dy, dx);
+		directionAngle = (float)(M_PI / 2.0) - directionAngle;
+
+		if (directionAngle < 0) {
+			float adjusted = (float)M_PI + directionAngle;
+			directionAngle = (float)M_PI + adjusted;
+		}
+
+		companion->setDirection(directionAngle);
+	}
+
+	companion->setCurrentSpeed(speed);
+	companion->updateLocomotion();
+	companion->incrementMovementCounter();
+	companion->setPosition(newPosition.getX(), newPosition.getZ(), newPosition.getY());
+
+	if (nextCell != nullptr && nextCell->getParent().get() != nullptr)
+		companion->updateZoneWithParent(nextCell, true, true);
+	else
+		companion->updateZone(true, true);
+
+	record->moving = true;
+
+	if (reached)
+		record->path->remove(1);
+}
+
+void CompanionManager::runControl(CompanionControlTask* task) {
+	if (task == nullptr)
+		return;
+
+	ManagedReference<CreatureObject*> companion = task->companion.get();
+	ManagedReference<CreatureObject*> owner = task->owner.get();
+	bool keepRunning = false;
+
+	if (companion == nullptr || owner == nullptr) {
+		if (companion != nullptr)
+			dismissCompanion(companion);
+
+		return;
+	}
+
+	if (!shouldReschedule(companion, task->generation))
+		return;
+
+	bool dismiss = false;
+	bool stow = false;
+
+	{
+		Locker ownerLock(owner);
+		auto ownerGhost = owner->getPlayerObject();
+		Zone* ownerZone = owner->getZone();
+		Zone* companionZone = companion->getZone();
+
+		if (ownerGhost == nullptr || ownerGhost->isLinkDead() || !ownerGhost->isOnline())
+			dismiss = true;
+		else if (owner->isRidingMount())
+			stow = true;
+		else if (ownerZone == nullptr || ownerZone->isSpaceZone() || companionZone == nullptr || ownerZone != companionZone)
+			dismiss = true;
+	}
+
+	if (dismiss) {
+		dismissCompanion(companion);
+		return;
+	}
+
+	if (stow) {
+		stowCompanions(owner);
+		return;
+	}
+
+	Reference<CompanionRecord*> record;
+	String mode = "follow";
+	String stance = "assist";
+	Vector<String> rotation;
+	Vector<String> heals;
+	float range = kDefaultRange;
+	int healThreshold = 0;
+
+	{
+		Locker guard(&mutex);
+		record = findRecord(companion->getObjectID());
+
+		if (record == nullptr || record->stowed || record->generation != task->generation)
+			return;
+
+		mode = record->mode;
+		stance = record->stance;
+		rotation = record->rotation;
+		heals = record->heals;
+		range = record->range;
+		healThreshold = record->healThreshold;
+	}
+
+	OwnerView view;
+
+	{
+		Locker ownerLock(owner);
+		view.local = owner->getPosition();
+		view.world = owner->getWorldPosition();
+		view.heading = owner->getDirection()->getRadians();
+		view.currentSpeed = owner->getCurrentSpeed();
+		view.runSpeed = owner->getRunSpeed();
+		view.zone = owner->getZone();
+		view.group = owner->getGroup();
+		view.targetId = owner->getTargetID();
+		view.dead = owner->isDead();
+		view.incapacitated = owner->isIncapacitated();
+
+		ManagedReference<SceneObject*> parent = owner->getParent().get();
+
+		if (parent != nullptr && parent->isCellObject())
+			view.cell = cast<CellObject*>(parent.get());
+
+		auto defenders = owner->getDefenderList();
+
+		if (defenders != nullptr) {
+			for (int i = 0; i < defenders->size(); ++i) {
+				auto defender = defenders->get(i);
+
+				if (defender != nullptr)
+					view.defenderIds.add(defender->getObjectID());
+			}
+		}
+	}
+
+	Vector<uint64> memberOids;
+
+	if (view.group != nullptr) {
+		Locker groupLock(view.group);
+
+		for (int i = 0; i < view.group->getGroupSize(); ++i) {
+			ManagedReference<CreatureObject*> member = view.group->getGroupMember(i);
+
+			if (member != nullptr)
+				memberOids.add(member->getObjectID());
+		}
+	}
+
+	{
+		Locker companionLock(companion);
+
+		if (companion->getZone() == nullptr) {
+			keepRunning = false;
+		} else {
+			auto ghost = companion->getPlayerObject();
+
+			if (ghost != nullptr && companion->isDead())
+				ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+
+			if (companion->isDead() || companion->isIncapacitated()) {
+				moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
+			} else {
+				uint64 attackTargetId = 0;
+				float attackDistance = 0.f;
+				Vector3 attackLocal;
+				CellObject* attackCell = nullptr;
+				auto zoneServer = companion->getZoneServer();
+
+				if (stance == "assist" && zoneServer != nullptr) {
+					ManagedReference<SceneObject*> ownerTarget = zoneServer->getObject(view.targetId);
+
+					if (!validAttackTarget(companion, ownerTarget)) {
+						ownerTarget = nullptr;
+
+						for (int i = 0; i < view.defenderIds.size(); ++i) {
+							ManagedReference<SceneObject*> defender = zoneServer->getObject(view.defenderIds.get(i));
+
+							if (validAttackTarget(companion, defender)) {
+								ownerTarget = defender;
+								break;
+							}
+						}
+					}
+
+					if (ownerTarget != nullptr) {
+						attackTargetId = ownerTarget->getObjectID();
+						attackLocal = ownerTarget->getPosition();
+						attackDistance = companion->getWorldPosition().distanceTo(ownerTarget->getWorldPosition());
+
+						ManagedReference<SceneObject*> targetParent = ownerTarget->getParent().get();
+
+						if (targetParent != nullptr && targetParent->isCellObject())
+							attackCell = cast<CellObject*>(targetParent.get());
+					}
+				}
+
+				float ownerDistance = companion->getWorldPosition().distanceTo(view.world);
+				bool chase = attackTargetId != 0 && attackDistance > range;
+
+				if (ownerDistance > kTeleportDistance || (record->pathFailing && record->pathFailedSince.miliDifference() >= kPathFailMs)) {
+					teleportBeside(companion, owner);
+					record->pathFailing = false;
+					record->moving = false;
+
+					if (record->path != nullptr) {
+						delete record->path;
+						record->path = nullptr;
+					}
+				} else if (chase) {
+					moveCompanion(companion, record, attackLocal, attackCell, view.zone, companion->getRunSpeed(), false);
+				} else if (attackTargetId != 0) {
+					moveCompanion(companion, record, attackLocal, attackCell, view.zone, 0.f, true);
+				} else if (mode == "stay") {
+					moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
+				} else {
+					Vector3 goal = view.local;
+					goal.setX(view.local.getX() - Math::sin(view.heading) * kFollowGap);
+					goal.setY(view.local.getY() - Math::cos(view.heading) * kFollowGap);
+
+					bool arrived = ownerDistance <= kFollowGap;
+
+					float speed = 0.f;
+
+					if (!arrived) {
+						speed = Math::max(view.currentSpeed, companion->getWalkSpeed());
+
+						if (ownerDistance > 8.f)
+							speed = Math::max(speed, companion->getRunSpeed());
+					}
+
+					moveCompanion(companion, record, goal, view.cell, view.zone, speed, arrived);
+				}
+
+				if (record->pathFailing && record->pathFailedSince.miliDifference() >= kPathFailMs) {
+					teleportBeside(companion, owner);
+					record->pathFailing = false;
+				}
+
+				bool healed = false;
+
+				if (healThreshold > 0 && heals.size() > 0) {
+					record->heals = heals;
+
+					if (record->healWait > 0) {
+						record->healWait--;
+					} else {
+						record->healWait = 10;
+
+						if (!view.dead && !view.incapacitated && healthBelow(owner, healThreshold))
+							healed = tryHeal(companion, owner, record);
+
+						if (!healed && zoneServer != nullptr) {
+							ManagedReference<CreatureObject*> worst;
+							float worstPercent = (float)healThreshold;
+
+							for (int i = 0; i < memberOids.size(); ++i) {
+								if (memberOids.get(i) == owner->getObjectID() || memberOids.get(i) == companion->getObjectID())
+									continue;
+
+								ManagedReference<SceneObject*> memberObject = zoneServer->getObject(memberOids.get(i));
+								CreatureObject* member = memberObject != nullptr ? memberObject->asCreatureObject() : nullptr;
+
+								if (member == nullptr || !healthBelow(member, healThreshold))
+									continue;
+
+								int maxHealth = member->getMaxHAM(CreatureAttribute::HEALTH);
+
+								if (maxHealth <= 0)
+									continue;
+
+								float percent = (100.f * member->getHAM(CreatureAttribute::HEALTH)) / (float)maxHealth;
+
+								if (worst == nullptr || percent < worstPercent) {
+									worst = member;
+									worstPercent = percent;
+								}
+							}
+
+							if (worst != nullptr)
+								healed = tryHeal(companion, worst, record);
+						}
+
+						if (!healed && healthBelow(companion, healThreshold))
+							healed = tryHeal(companion, companion, record);
+					}
+				}
+
+				if (!healed) {
+					record->stance = stance;
+					record->rotation = rotation;
+					record->range = range;
+					assist(companion, owner, record, attackDistance, attackTargetId);
+				}
+			}
+
+			keepRunning = true;
+		}
+	}
+
+	if (!keepRunning)
+		return;
+
+	Locker guard(&mutex);
+	auto active = findRecord(companion->getObjectID());
+
+	if (active != nullptr && !active->stowed && active->generation == task->generation && !task->isScheduled())
+		task->schedule(kTickMs);
+}
+
+bool CompanionManager::canConsentTrade(CreatureObject* trader, CreatureObject* companion) {
+	if (trader == nullptr || companion == nullptr || trader == companion)
+		return false;
+
+	auto traderGhost = trader->getPlayerObject();
+	auto companionGhost = companion->getPlayerObject();
+
+	if (traderGhost == nullptr || companionGhost == nullptr)
+		return false;
+
+	if (traderGhost->isServerControlled() || !companionGhost->isServerControlled())
+		return false;
+
+	if (traderGhost->getAccountID() == 0 || traderGhost->getAccountID() != companionGhost->getAccountID())
+		return false;
+
+	Locker guard(&mutex);
+	auto record = findRecord(companion->getObjectID());
+
+	return record != nullptr && !record->stowed;
+}
+
+bool CompanionManager::prepareCompanionTrade(CreatureObject* trader, CreatureObject* target) {
+	if (trader == nullptr || target == nullptr || !trader->isLockedByCurrentThread() || !canConsentTrade(trader, target))
+		return false;
+
+	Locker clock(target, trader);
+	ManagedReference<TradeSession*> existing = target->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (existing != nullptr && existing->getTradeTargetPlayer() != trader->getObjectID())
+		return false;
+
+	target->setTradeTargetID(trader->getObjectID());
+
+	return true;
+}
+
+void CompanionManager::acceptCompanionTrade(CreatureObject* trader) {
+	if (trader == nullptr || !trader->isLockedByCurrentThread())
+		return;
+
+	auto ghost = trader->getPlayerObject();
+
+	if (ghost == nullptr || ghost->isServerControlled())
+		return;
+
+	ManagedReference<TradeSession*> session = trader->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (session == nullptr || !session->getAcceptedTrade())
+		return;
+
+	auto zoneServer = trader->getZoneServer();
+
+	if (zoneServer == nullptr)
+		return;
+
+	ManagedReference<SceneObject*> object = zoneServer->getObject(session->getTradeTargetPlayer());
+	CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+	if (!canConsentTrade(trader, companion))
+		return;
+
+	Locker clock(companion, trader);
+	ManagedReference<TradeSession*> companionSession = companion->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (companionSession == nullptr || companionSession->getAcceptedTrade())
+		return;
+
+	companionSession->setAcceptedTrade(true);
+
+	AcceptTransactionMessage* message = new AcceptTransactionMessage();
+	trader->sendMessage(message);
+}
+
+void CompanionManager::verifyCompanionTrade(CreatureObject* trader) {
+	if (trader == nullptr || !trader->isLockedByCurrentThread())
+		return;
+
+	auto ghost = trader->getPlayerObject();
+
+	if (ghost == nullptr || ghost->isServerControlled())
+		return;
+
+	ManagedReference<TradeSession*> session = trader->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (session == nullptr || !session->hasVerifiedTrade())
+		return;
+
+	auto zoneServer = trader->getZoneServer();
+
+	if (zoneServer == nullptr)
+		return;
+
+	ManagedReference<SceneObject*> object = zoneServer->getObject(session->getTradeTargetPlayer());
+	CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+	if (!canConsentTrade(trader, companion))
+		return;
+
+	ManagedReference<TradeSession*> companionSession = companion->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (companionSession == nullptr || companionSession->hasVerifiedTrade())
+		return;
+
+	auto playerManager = zoneServer->getPlayerManager();
+
+	if (playerManager == nullptr)
+		return;
+
+	if (companion->isLockedByCurrentThread())
+		playerManager->handleVerifyTradeMessage(companion);
+	else {
+		Locker clock(companion, trader);
+		playerManager->handleVerifyTradeMessage(companion);
+	}
+}
+
+int CompanionManager::luaGetAccountCharacters(lua_State* L) {
+	lua_newtable(L);
+
+	if (lua_gettop(L) < 2)
+		return 1;
+
+	uint32 accountId = (uint32)lua_tointeger(L, 1);
+	auto zoneServer = ServerCore::getZoneServer();
+
+	if (zoneServer == nullptr || accountId == 0)
+		return 1;
+
+	Reference<Account*> account = AccountManager::getAccount(accountId, true);
+
+	if (account == nullptr)
+		return 1;
+
+	account->updateCharacters();
+
+	Reference<CharacterList*> list = account->getCharacterList();
+
+	if (list == nullptr)
+		return 1;
+
+	uint32 galaxyId = zoneServer->getGalaxyID();
+	SortedVector<uint64> seen;
+	seen.setNoDuplicateInsertPlan();
+	int index = 1;
+
+	for (int i = 0; i < list->size(); ++i) {
+		CharacterListEntry entry = list->get(i);
+
+		if ((uint32)entry.getGalaxyID() != galaxyId || seen.contains(entry.getObjectID()))
+			continue;
+
+		seen.put(entry.getObjectID());
+		lua_newtable(L);
+		lua_pushnumber(L, (lua_Number)entry.getObjectID());
+		lua_setfield(L, -2, "oid");
+		lua_pushstring(L, entry.getFirstName().toCharArray());
+		lua_setfield(L, -2, "firstName");
+		lua_rawseti(L, -2, index++);
+	}
+
+	return 1;
+}
+
+int CompanionManager::luaSpawnCompanion(lua_State* L) {
+	if (lua_gettop(L) < 2) {
+		lua_pushnil(L);
+		lua_pushstring(L, "invalid owner");
+		return 2;
+	}
+
+	CreatureObject* owner = creatureArgument(L, 1);
+	uint64 characterOid = (uint64)lua_tonumber(L, 2);
+	CreatureObject* companion = nullptr;
+	String reason = CompanionManager::instance()->spawnCompanion(owner, characterOid, companion);
+
+	if (companion == nullptr) {
+		lua_pushnil(L);
+		lua_pushstring(L, reason.toCharArray());
+		return 2;
+	}
+
+	lua_pushlightuserdata(L, companion);
+
+	return 1;
+}
+
+int CompanionManager::luaDismissCompanion(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	lua_pushboolean(L, CompanionManager::instance()->dismissCompanion(companion));
+
+	return 1;
+}
+
+int CompanionManager::luaGetCompanions(lua_State* L) {
+	lua_newtable(L);
+
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (owner == nullptr)
+		return 1;
+
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&CompanionManager::instance()->mutex);
+		oids = CompanionManager::instance()->oidsForOwner(owner->getObjectID());
+	}
+
+	auto zoneServer = owner->getZoneServer();
+	int index = 1;
+
+	for (int i = 0; i < oids.size(); ++i) {
+		bool stowed = false;
+
+		{
+			Locker guard(&CompanionManager::instance()->mutex);
+			auto record = CompanionManager::instance()->findRecord(oids.get(i));
+			stowed = record == nullptr || record->stowed;
+		}
+
+		if (stowed)
+			continue;
+
+		ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(oids.get(i)) : nullptr;
+		CreatureObject* companion = object != nullptr ? object->asCreatureObject() : nullptr;
+
+		if (companion == nullptr || companion->getZone() == nullptr)
+			continue;
+
+		lua_pushlightuserdata(L, companion);
+		lua_rawseti(L, -2, index++);
+	}
+
+	return 1;
+}
+
+int CompanionManager::luaGetCompanionOwner(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (companion == nullptr) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	uint64 ownerOid = 0;
+
+	{
+		Locker guard(&CompanionManager::instance()->mutex);
+		auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+		if (record != nullptr)
+			ownerOid = record->ownerOid;
+	}
+
+	if (ownerOid == 0) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	auto zoneServer = companion->getZoneServer();
+	ManagedReference<SceneObject*> object = zoneServer != nullptr ? zoneServer->getObject(ownerOid) : nullptr;
+	CreatureObject* owner = object != nullptr ? object->asCreatureObject() : nullptr;
+
+	if (owner == nullptr)
+		lua_pushnil(L);
+	else
+		lua_pushlightuserdata(L, owner);
+
+	return 1;
+}
+
+int CompanionManager::luaSetCompanionMode(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	const char* mode = lua_gettop(L) >= 2 && lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
+
+	if (companion == nullptr || mode == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	String modeName = mode;
+
+	if (modeName != "follow" && modeName != "stay") {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+	if (record == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	record->mode = modeName;
+	lua_pushboolean(L, true);
+
+	return 1;
+}
+
+int CompanionManager::luaSetCompanionStance(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	const char* stance = lua_gettop(L) >= 2 && lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
+
+	if (companion == nullptr || stance == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	String stanceName = stance;
+
+	if (stanceName != "assist" && stanceName != "passive") {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+	if (record == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	record->stance = stanceName;
+	lua_pushboolean(L, true);
+
+	return 1;
+}
+
+int CompanionManager::luaSetCompanionRotation(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (companion == nullptr || lua_gettop(L) < 3 || !lua_isnumber(L, 3)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Vector<String> rotation;
+
+	if (!readStringList(L, 2, rotation)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	float range = (float)lua_tonumber(L, 3);
+
+	if (range < 0.5f)
+		range = 0.5f;
+	else if (range > 80.f)
+		range = 80.f;
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+	if (record == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	record->rotation = rotation;
+	record->range = range;
+	lua_pushboolean(L, true);
+
+	return 1;
+}
+
+int CompanionManager::luaSetCompanionHeals(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (companion == nullptr || lua_gettop(L) < 3 || !lua_isnumber(L, 3)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Vector<String> heals;
+
+	if (!readStringList(L, 2, heals)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	int threshold = (int)lua_tointeger(L, 3);
+
+	if (threshold < 0)
+		threshold = 0;
+	else if (threshold > 100)
+		threshold = 100;
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+	if (record == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	record->heals = heals;
+	record->healThreshold = threshold;
+	lua_pushboolean(L, true);
+
+	return 1;
+}
+
+int CompanionManager::luaCompanionPerform(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	const char* kindText = lua_gettop(L) >= 2 && lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
+	const char* nameText = lua_gettop(L) >= 3 && lua_isstring(L, 3) ? lua_tostring(L, 3) : "";
+
+	if (companion == nullptr || kindText == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	String kind = kindText;
+	String performance = nameText;
+	bool ok = false;
+
+	{
+		Locker guard(&CompanionManager::instance()->mutex);
+
+		if (CompanionManager::instance()->findRecord(companion->getObjectID()) == nullptr) {
+			lua_pushboolean(L, false);
+			return 1;
+		}
+	}
+
+	Locker lock(companion);
+
+	if (companion->isDead() || companion->isIncapacitated()) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	if (kind == "stop") {
+		companion->stopEntertaining();
+		ok = true;
+	} else if ((kind == "dance" || kind == "music") && !performance.isEmpty()) {
+		String command = kind == "dance" ? "startdance" : "startmusic";
+		ok = CompanionManager::instance()->runCommand(companion, command, 0, UnicodeString(performance)) == QueueCommand::SUCCESS;
+	}
+
+	lua_pushboolean(L, ok);
+
+	return 1;
+}
+
+int CompanionManager::luaGetCompanionState(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (companion == nullptr) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	String mode;
+	String stance;
+	uint64 ownerOid = 0;
+	bool found = false;
+
+	{
+		Locker guard(&CompanionManager::instance()->mutex);
+		auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+		if (record != nullptr) {
+			mode = record->mode;
+			stance = record->stance;
+			ownerOid = record->ownerOid;
+			found = true;
+		}
+	}
+
+	if (!found) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	lua_newtable(L);
+	lua_pushstring(L, mode.toCharArray());
+	lua_setfield(L, -2, "mode");
+	lua_pushstring(L, stance.toCharArray());
+	lua_setfield(L, -2, "stance");
+	lua_pushnumber(L, (lua_Number)ownerOid);
+	lua_setfield(L, -2, "ownerOid");
+	lua_pushboolean(L, companion->isDead());
+	lua_setfield(L, -2, "dead");
+
+	return 1;
+}
+
+int CompanionManager::luaReviveCompanion(lua_State* L) {
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	CreatureObject* companion = lua_gettop(L) >= 2 ? creatureArgument(L, 2) : nullptr;
+
+	if (owner == nullptr || companion == nullptr || owner->isDead() || owner->isIncapacitated()) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	uint64 ownerOid = 0;
+
+	{
+		Locker guard(&CompanionManager::instance()->mutex);
+		auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+		if (record == nullptr || record->stowed || record->ownerOid != owner->getObjectID()) {
+			lua_pushboolean(L, false);
+			return 1;
+		}
+
+		ownerOid = record->ownerOid;
+	}
+
+	if (ownerOid == 0 || owner->getWorldPosition().distanceTo(companion->getWorldPosition()) > kReviveDistance || !companion->isDead()) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Locker lock(companion);
+	CompanionManager::instance()->revivePartial(companion);
+	lua_pushboolean(L, !companion->isDead());
+
+	return 1;
+}
+
+int DirectorManager::getAccountCharacters(lua_State* L) {
+	return CompanionManager::luaGetAccountCharacters(L);
+}
+
+int DirectorManager::spawnCompanion(lua_State* L) {
+	return CompanionManager::luaSpawnCompanion(L);
+}
+
+int DirectorManager::dismissCompanion(lua_State* L) {
+	return CompanionManager::luaDismissCompanion(L);
+}
+
+int DirectorManager::getCompanions(lua_State* L) {
+	return CompanionManager::luaGetCompanions(L);
+}
+
+int DirectorManager::getCompanionOwner(lua_State* L) {
+	return CompanionManager::luaGetCompanionOwner(L);
+}
+
+int DirectorManager::setCompanionMode(lua_State* L) {
+	return CompanionManager::luaSetCompanionMode(L);
+}
+
+int DirectorManager::setCompanionStance(lua_State* L) {
+	return CompanionManager::luaSetCompanionStance(L);
+}
+
+int DirectorManager::setCompanionRotation(lua_State* L) {
+	return CompanionManager::luaSetCompanionRotation(L);
+}
+
+int DirectorManager::setCompanionHeals(lua_State* L) {
+	return CompanionManager::luaSetCompanionHeals(L);
+}
+
+int DirectorManager::companionPerform(lua_State* L) {
+	return CompanionManager::luaCompanionPerform(L);
+}
+
+int DirectorManager::getCompanionState(lua_State* L) {
+	return CompanionManager::luaGetCompanionState(L);
+}
+
+int DirectorManager::reviveCompanion(lua_State* L) {
+	return CompanionManager::luaReviveCompanion(L);
+}

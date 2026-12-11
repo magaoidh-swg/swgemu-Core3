@@ -456,6 +456,18 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("forcePeace", forcePeace);
 	luaEngine->registerFunction("forceGroupJoin", forceGroupJoin);
 	luaEngine->registerFunction("forceGroupLeave", forceGroupLeave);
+	luaEngine->registerFunction("getAccountCharacters", getAccountCharacters);
+	luaEngine->registerFunction("spawnCompanion", spawnCompanion);
+	luaEngine->registerFunction("dismissCompanion", dismissCompanion);
+	luaEngine->registerFunction("getCompanions", getCompanions);
+	luaEngine->registerFunction("getCompanionOwner", getCompanionOwner);
+	luaEngine->registerFunction("setCompanionMode", setCompanionMode);
+	luaEngine->registerFunction("setCompanionStance", setCompanionStance);
+	luaEngine->registerFunction("setCompanionRotation", setCompanionRotation);
+	luaEngine->registerFunction("setCompanionHeals", setCompanionHeals);
+	luaEngine->registerFunction("companionPerform", companionPerform);
+	luaEngine->registerFunction("getCompanionState", getCompanionState);
+	luaEngine->registerFunction("reviveCompanion", reviveCompanion);
 	luaEngine->registerFunction("readSharedMemory", readSharedMemory);
 	luaEngine->registerFunction("writeSharedMemory", writeSharedMemory);
 	luaEngine->registerFunction("deleteSharedMemory", deleteSharedMemory);
