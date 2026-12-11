@@ -411,10 +411,17 @@ function Companions.weaponOf(pCreature)
 				local ok, value = pcall(function() return creature:getWeaponType() end)
 				if ok then weaponType = tonumber(value) end
 			end
+			-- The weapon in hand is in the hold_r slot. default_weapon is the bare
+			-- fists every creature carries, and its range is not the range to fight at.
 			local pWeapon = nil
 			if creature.getSlottedObject ~= nil then
-				local ok, value = pcall(function() return creature:getSlottedObject("default_weapon") end)
-				if ok then pWeapon = value end
+				for _, slot in ipairs({ "hold_r", "default_weapon" }) do
+					local ok, value = pcall(function() return creature:getSlottedObject(slot) end)
+					if ok and value ~= nil then
+						pWeapon = value
+						break
+					end
+				end
 			end
 			if pWeapon ~= nil and type(SceneObject) == "function" then
 				local ok, value = pcall(function() return SceneObject(pWeapon):getTemplateObjectPath() end)

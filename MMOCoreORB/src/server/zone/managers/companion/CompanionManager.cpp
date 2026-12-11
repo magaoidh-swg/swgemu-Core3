@@ -1533,6 +1533,8 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 					// The wait between swings is not news; keep the last real outcome.
 					if (attackResult != ATTACK_WAITING)
 						record->lastAttackResult = attackResult;
+
+					record->lastAttackDistance = attackTargetId != 0 ? attackDistance : -1.f;
 				}
 			}
 
@@ -2034,6 +2036,10 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 	String stance;
 	uint64 ownerOid = 0;
 	int lastAttackResult = ATTACK_NONE;
+	float lastAttackDistance = -1.f;
+	float range = 0.f;
+	int rotationSize = 0;
+	int healSize = 0;
 	bool found = false;
 
 	{
@@ -2045,6 +2051,10 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 			stance = record->stance;
 			ownerOid = record->ownerOid;
 			lastAttackResult = record->lastAttackResult;
+			lastAttackDistance = record->lastAttackDistance;
+			range = record->range;
+			rotationSize = record->rotation.size();
+			healSize = record->heals.size();
 			found = true;
 		}
 	}
@@ -2068,6 +2078,23 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 	// -1 nothing to attack, -2 closing in.
 	lua_pushinteger(L, lastAttackResult);
 	lua_setfield(L, -2, "attackResult");
+	// What the controller is working with, for diagnosis: the fighting distance
+	// and list sizes it was given, how far it last measured to its target, and
+	// the two conditions that make it wait between swings.
+	lua_pushnumber(L, range);
+	lua_setfield(L, -2, "range");
+	lua_pushinteger(L, rotationSize);
+	lua_setfield(L, -2, "rotationSize");
+	lua_pushinteger(L, healSize);
+	lua_setfield(L, -2, "healSize");
+	lua_pushnumber(L, lastAttackDistance);
+	lua_setfield(L, -2, "targetDistance");
+	lua_pushboolean(L, companion->isNextActionPast());
+	lua_setfield(L, -2, "nextActionPast");
+	lua_pushinteger(L, companion->getCommandQueueSize());
+	lua_setfield(L, -2, "queueSize");
+	lua_pushboolean(L, companion->isInCombat());
+	lua_setfield(L, -2, "inCombat");
 
 	return 1;
 }

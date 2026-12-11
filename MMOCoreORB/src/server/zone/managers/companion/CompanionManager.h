@@ -34,6 +34,7 @@ public:
 	// What the last attempt to attack came to: a QueueCommand result, or one of
 	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
 	int lastAttackResult = -1;
+	float lastAttackDistance = -1.f;
 	Vector3 pathGoal;
 	Vector<WorldCoordinates>* path = nullptr;
 	Reference<CompanionControlTask*> controlTask;
