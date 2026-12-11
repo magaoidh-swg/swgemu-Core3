@@ -444,12 +444,17 @@ public:
 		if (obj != nullptr && obj->isPlayerCreature()) {
 			CreatureObject* player = obj->asCreatureObject();
 
+			{
+				Locker peek(player);
+				PlayerObject* loggingGhost = player->getPlayerObject();
+
+				if (loggingGhost != nullptr && (loggingGhost->isServerControlled() || CompanionManager::instance()->isDismissing(player->getObjectID()))) {
+					peek.release();
+					CompanionManager::instance()->dismissForLogin(player);
+				}
+			}
+
 			Locker _locker(player);
-
-			PlayerObject* loggingGhost = player->getPlayerObject();
-
-			if (loggingGhost != nullptr && loggingGhost->isServerControlled())
-				CompanionManager::instance()->dismissCompanion(player);
 
 			ManagedReference<ZoneClientSession*> oldClient = player->getClient();
 

@@ -90,6 +90,49 @@ namespace {
 CompanionManager::CompanionManager() : Logger("CompanionManager") {
 	records.setNullValue(nullptr);
 	records.setNoDuplicateInsertPlan();
+	dismissing.setNoDuplicateInsertPlan();
+}
+
+bool CompanionManager::beginDismissing(uint64 oid) {
+	Locker guard(&mutex);
+
+	if (dismissing.contains(oid))
+		return false;
+
+	dismissing.put(oid);
+
+	return true;
+}
+
+void CompanionManager::endDismissing(uint64 oid) {
+	Locker guard(&mutex);
+
+	if (dismissing.contains(oid))
+		dismissing.drop(oid);
+}
+
+bool CompanionManager::isDismissing(uint64 oid) {
+	Locker guard(&mutex);
+
+	return dismissing.contains(oid);
+}
+
+void CompanionManager::dismissForLogin(CreatureObject* companion) {
+	if (companion == nullptr)
+		return;
+
+	uint64 oid = companion->getObjectID();
+
+	while (isDismissing(oid))
+		Thread::sleep(10);
+
+	auto ghost = companion->getPlayerObject();
+
+	if (ghost != nullptr && ghost->isServerControlled())
+		dismissCompanion(companion);
+
+	while (isDismissing(oid))
+		Thread::sleep(10);
 }
 
 int CompanionManager::maxCompanionsPerOwner() {
@@ -300,12 +343,32 @@ bool CompanionManager::dismissLocked(CreatureObject* companion) {
 	if (companion == nullptr)
 		return false;
 
+	uint64 oid = companion->getObjectID();
+	auto ghost = companion->getPlayerObject();
+	bool wasControlled = ghost != nullptr && ghost->isServerControlled();
+
+	// leaveGroup drops this lock. Mark the oid and clear the flag first so a
+	// second dismiss or stow that acquires the lock returns without unloading again.
+	if (!beginDismissing(oid))
+		return false;
+
+	struct DismissingScope {
+		CompanionManager* manager;
+		uint64 oid;
+		~DismissingScope() {
+			manager->endDismissing(oid);
+		}
+	} dismissingScope{this, oid};
+
+	if (ghost != nullptr)
+		ghost->setServerControlled(false);
+
 	Reference<CompanionRecord*> record;
 	bool stowed = false;
 
 	{
 		Locker guard(&mutex);
-		record = takeRecord(companion->getObjectID());
+		record = takeRecord(oid);
 
 		if (record != nullptr) {
 			stowed = record->stowed;
@@ -317,9 +380,7 @@ bool CompanionManager::dismissLocked(CreatureObject* companion) {
 		}
 	}
 
-	auto ghost = companion->getPlayerObject();
-
-	if (record == nullptr && (ghost == nullptr || !ghost->isServerControlled()))
+	if (record == nullptr && !wasControlled)
 		return false;
 
 	if (!stowed && (companion->isDead() || companion->isIncapacitated()))
@@ -359,9 +420,30 @@ void CompanionManager::stowLocked(CreatureObject* companion) {
 	if (companion == nullptr)
 		return;
 
+	uint64 oid = companion->getObjectID();
+
 	{
 		Locker guard(&mutex);
-		auto record = findRecord(companion->getObjectID());
+		auto record = findRecord(oid);
+
+		if (record == nullptr || record->stowed)
+			return;
+	}
+
+	if (!beginDismissing(oid))
+		return;
+
+	struct DismissingScope {
+		CompanionManager* manager;
+		uint64 oid;
+		~DismissingScope() {
+			manager->endDismissing(oid);
+		}
+	} dismissingScope{this, oid};
+
+	{
+		Locker guard(&mutex);
+		auto record = findRecord(oid);
 
 		if (record == nullptr || record->stowed)
 			return;
@@ -564,6 +646,9 @@ void CompanionManager::restoreStowedCompanions(CreatureObject* owner) {
 			continue;
 		}
 
+		if (isDismissing(oids.get(i)))
+			continue;
+
 		{
 			Locker lock(companion);
 
@@ -676,7 +761,7 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	{
 		Locker guard(&mutex);
 
-		if (findRecord(characterOid) != nullptr)
+		if (findRecord(characterOid) != nullptr || dismissing.contains(characterOid))
 			return "already called";
 
 		if (countForOwner(owner->getObjectID()) >= maxCompanionsPerOwner())

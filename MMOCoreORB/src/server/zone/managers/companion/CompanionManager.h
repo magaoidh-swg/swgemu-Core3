@@ -44,6 +44,7 @@ public:
 class CompanionManager : public Singleton<CompanionManager>, public Object, public Logger {
 	Mutex mutex;
 	VectorMap<uint64, Reference<CompanionRecord*> > records;
+	SortedVector<uint64> dismissing;
 
 public:
 	CompanionManager();
@@ -54,6 +55,8 @@ public:
 	bool shouldReschedule(CreatureObject* companion, int generation);
 
 	bool dismissCompanion(CreatureObject* companion);
+	void dismissForLogin(CreatureObject* companion);
+	bool isDismissing(uint64 oid);
 	void dismissForOwner(CreatureObject* owner);
 	void dismissAll();
 	void dismissIfLeavingZone(SceneObject* sceneObject, const String& newTerrainName);
@@ -70,6 +73,8 @@ public:
 private:
 	bool dismissLocked(CreatureObject* companion);
 	void stowLocked(CreatureObject* companion);
+	bool beginDismissing(uint64 oid);
+	void endDismissing(uint64 oid);
 	Reference<CompanionRecord*> findRecord(uint64 companionOid);
 	Reference<CompanionRecord*> takeRecord(uint64 companionOid);
 	int countForOwner(uint64 ownerOid);
