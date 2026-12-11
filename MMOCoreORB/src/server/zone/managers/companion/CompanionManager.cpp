@@ -1091,9 +1091,9 @@ bool CompanionManager::tryHeal(CreatureObject* companion, CreatureObject* patien
 	return false;
 }
 
-void CompanionManager::assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId) {
+int CompanionManager::assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId) {
 	if (companion == nullptr)
-		return;
+		return ATTACK_NONE;
 
 	if (stance != "assist") {
 		if (companion->getTargetID() != 0)
@@ -1102,24 +1102,24 @@ void CompanionManager::assist(CreatureObject* companion, const String& stance, c
 		if (companion->getCommandQueueSize() > 0)
 			companion->clearQueueActions(false);
 
-		return;
+		return ATTACK_NONE;
 	}
 
 	if (targetId == 0) {
 		if (companion->getTargetID() != 0)
 			companion->setTargetID(0, true);
 
-		return;
+		return ATTACK_NONE;
 	}
 
 	if (companion->getTargetID() != targetId)
 		companion->setTargetID(targetId, true);
 
 	if (rangeToTarget > range)
-		return;
+		return ATTACK_OUT_OF_RANGE;
 
 	if (!companion->isNextActionPast() || companion->getCommandQueueSize() != 0)
-		return;
+		return ATTACK_WAITING;
 
 	bool fired = false;
 
@@ -1134,7 +1134,9 @@ void CompanionManager::assist(CreatureObject* companion, const String& stance, c
 	// auto-attacks once the creature is already in combat. runCommand stamps
 	// the weapon delay; executeObjectControllerAction would discard it.
 	if (!fired)
-		runCommand(companion, "attack", targetId, "");
+		return runCommand(companion, "attack", targetId, "");
+
+	return QueueCommand::SUCCESS;
 }
 
 void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop) {
@@ -1525,8 +1527,13 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 					}
 				}
 
-				if (!healed)
-					assist(companion, stance, rotation, range, attackDistance, attackTargetId);
+				if (!healed) {
+					int attackResult = assist(companion, stance, rotation, range, attackDistance, attackTargetId);
+
+					// The wait between swings is not news; keep the last real outcome.
+					if (attackResult != ATTACK_WAITING)
+						record->lastAttackResult = attackResult;
+				}
 			}
 
 			keepRunning = true;
@@ -2026,6 +2033,7 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 	String mode;
 	String stance;
 	uint64 ownerOid = 0;
+	int lastAttackResult = ATTACK_NONE;
 	bool found = false;
 
 	{
@@ -2036,6 +2044,7 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 			mode = record->mode;
 			stance = record->stance;
 			ownerOid = record->ownerOid;
+			lastAttackResult = record->lastAttackResult;
 			found = true;
 		}
 	}
@@ -2054,6 +2063,11 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 	lua_setfield(L, -2, "ownerOid");
 	lua_pushboolean(L, companion->isDead());
 	lua_setfield(L, -2, "dead");
+	// 0 hit or swung; a positive QueueCommand error (1 general, 2 locomotion,
+	// 3 state, 4 target, 5 weapon, 6 too far, 7 not enough health, action or mind);
+	// -1 nothing to attack, -2 closing in.
+	lua_pushinteger(L, lastAttackResult);
+	lua_setfield(L, -2, "attackResult");
 
 	return 1;
 }

@@ -31,6 +31,9 @@ public:
 	bool pathSearched = false;
 	Time lastPathSearch;
 	int healWait = 0;
+	// What the last attempt to attack came to: a QueueCommand result, or one of
+	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
+	int lastAttackResult = -1;
 	Vector3 pathGoal;
 	Vector<WorldCoordinates>* path = nullptr;
 	Reference<CompanionControlTask*> controlTask;
@@ -44,6 +47,12 @@ public:
 };
 
 class CompanionManager : public Singleton<CompanionManager>, public Object, public Logger {
+public:
+	static const int ATTACK_NONE = -1; // no target, or not assisting
+	static const int ATTACK_OUT_OF_RANGE = -2;
+	static const int ATTACK_WAITING = -3; // weapon delay or a queued command
+
+private:
 	Mutex mutex;
 	VectorMap<uint64, Reference<CompanionRecord*> > records;
 	SortedVector<uint64> dismissing;
@@ -91,7 +100,7 @@ private:
 	bool validAttackTarget(CreatureObject* companion, SceneObject* target);
 	bool healthBelow(CreatureObject* creature, int thresholdPercent);
 	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
-	void assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
+	int assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	void standUp(CreatureObject* companion);
