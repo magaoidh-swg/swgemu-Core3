@@ -36,6 +36,7 @@ namespace {
 	const float kTeleportDistance = 64.f;
 	const int kPathFailMs = 5000;
 	const int kTickMs = 100;
+	const int kRepathMs = 500;
 	const float kReviveDistance = 5.f;
 	const int kRevivePercent = 35;
 	const float kDefaultRange = 10.f;
@@ -391,6 +392,9 @@ bool CompanionManager::dismissLocked(CreatureObject* companion) {
 	if (!stowed && (companion->isDead() || companion->isIncapacitated()))
 		bringBackAlive(companion);
 
+	if (!stowed)
+		abortOpenTrade(companion);
+
 	if (!stowed && ghost != nullptr && companion->getZone() != nullptr)
 		ghost->unload();
 
@@ -471,6 +475,8 @@ void CompanionManager::stowLocked(CreatureObject* companion) {
 
 	if (companion->isDead() || companion->isIncapacitated())
 		bringBackAlive(companion);
+
+	abortOpenTrade(companion);
 
 	auto ghost = companion->getPlayerObject();
 
@@ -758,6 +764,11 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	if (ownerZone == nullptr || ownerZone->isSpaceZone())
 		return "owner not in a ground zone";
 
+	// Companions are put away while their owner rides. Calling one from the
+	// saddle would put it in the world for a tick before it is stowed.
+	if (owner->isRidingMount())
+		return "dismount before calling a companion";
+
 	auto zoneServer = owner->getZoneServer();
 
 	if (zoneServer == nullptr)
@@ -963,13 +974,26 @@ int CompanionManager::runCommand(CreatureObject* creature, const String& command
 		creature->addSkillMod(SkillModManager::ABILITYBONUS, skillMod, value, false);
 	}
 
-	int errorNumber = queueCommand->doQueueCommand(creature, targetId, args);
+	auto removeAbilityBonus = [&]() {
+		for (int i = 0; i < queueCommand->getSkillModSize(); ++i) {
+			String skillMod;
+			int value = queueCommand->getSkillMod(i, skillMod);
+			creature->addSkillMod(SkillModManager::ABILITYBONUS, skillMod, -value, false);
+		}
+	};
 
-	for (int i = 0; i < queueCommand->getSkillModSize(); ++i) {
-		String skillMod;
-		int value = queueCommand->getSkillMod(i, skillMod);
-		creature->addSkillMod(SkillModManager::ABILITYBONUS, skillMod, -value, false);
+	int errorNumber = QueueCommand::GENERALERROR;
+
+	// The bonus must come off even when the command throws, or the next save
+	// would keep it on the character.
+	try {
+		errorNumber = queueCommand->doQueueCommand(creature, targetId, args);
+	} catch (...) {
+		removeAbilityBonus();
+		throw;
 	}
+
+	removeAbilityBonus();
 
 	if (errorNumber != QueueCommand::SUCCESS) {
 		queueCommand->onFail(0, creature, (uint32)errorNumber);
@@ -1126,7 +1150,18 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 		return;
 	}
 
-	if (record->path == nullptr || record->pathGoal.squaredDistanceTo(goalLocal) > (1.5f * 1.5f) || (record->path->size() > 0 && record->path->get(record->path->size() - 1).getCell() != goalCell)) {
+	bool wantsNewPath = record->path == nullptr || record->pathGoal.squaredDistanceTo(goalLocal) > (1.5f * 1.5f) || (record->path->size() > 0 && record->path->get(record->path->size() - 1).getCell() != goalCell);
+
+	// A path search is a navmesh query made with the companion locked, and the
+	// goal is a moving player. Search at most twice a second and walk the path
+	// in hand meanwhile; the first search for a new record is not delayed.
+	if (wantsNewPath && record->pathSearched && record->lastPathSearch.miliDifference() < kRepathMs)
+		wantsNewPath = false;
+
+	if (wantsNewPath) {
+		record->pathSearched = true;
+		record->lastPathSearch.updateToCurrentTime();
+
 		if (record->path != nullptr) {
 			delete record->path;
 			record->path = nullptr;
@@ -1225,6 +1260,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 	ManagedReference<CreatureObject*> companion = task->companion.get();
 	ManagedReference<CreatureObject*> owner = task->owner.get();
 	bool keepRunning = false;
+	bool lostZone = false;
 
 	if (companion == nullptr || owner == nullptr) {
 		if (companion != nullptr)
@@ -1335,7 +1371,10 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		Locker companionLock(companion);
 
 		if (companion->getZone() == nullptr) {
+			// Out of the world without a dismiss: finish the job so the record,
+			// the flag and the owner's slot do not linger.
 			keepRunning = false;
+			lostZone = true;
 		} else {
 			auto ghost = companion->getPlayerObject();
 
@@ -1476,6 +1515,9 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		}
 	}
 
+	if (lostZone)
+		dismissCompanion(companion);
+
 	if (!keepRunning)
 		return;
 
@@ -1505,7 +1547,27 @@ bool CompanionManager::canConsentTrade(CreatureObject* trader, CreatureObject* c
 	Locker guard(&mutex);
 	auto record = findRecord(companion->getObjectID());
 
-	return record != nullptr && !record->stowed;
+	// Only the player who called the companion. Another character of the same
+	// account is not its owner.
+	return record != nullptr && !record->stowed && record->ownerOid == trader->getObjectID();
+}
+
+void CompanionManager::abortOpenTrade(CreatureObject* companion) {
+	if (companion == nullptr)
+		return;
+
+	ManagedReference<TradeSession*> session = companion->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (session == nullptr && companion->getTradeTargetID() == 0)
+		return;
+
+	auto zoneServer = companion->getZoneServer();
+	auto playerManager = zoneServer != nullptr ? zoneServer->getPlayerManager() : nullptr;
+
+	// unload() only drops the companion's own session. This also clears the
+	// other side's session, trade target and window.
+	if (playerManager != nullptr)
+		playerManager->handleAbortTradeMessage(companion);
 }
 
 bool CompanionManager::prepareCompanionTrade(CreatureObject* trader, CreatureObject* target) {
@@ -1640,7 +1702,7 @@ int CompanionManager::luaGetAccountCharacters(lua_State* L) {
 
 		seen.put(entry.getObjectID());
 		lua_newtable(L);
-		lua_pushnumber(L, (lua_Number)entry.getObjectID());
+		lua_pushinteger(L, (lua_Integer)entry.getObjectID());
 		lua_setfield(L, -2, "oid");
 		lua_pushstring(L, entry.getFirstName().toCharArray());
 		lua_setfield(L, -2, "firstName");
@@ -1658,7 +1720,7 @@ int CompanionManager::luaSpawnCompanion(lua_State* L) {
 	}
 
 	CreatureObject* owner = creatureArgument(L, 1);
-	uint64 characterOid = (uint64)lua_tonumber(L, 2);
+	uint64 characterOid = (uint64)lua_tointeger(L, 2);
 	CreatureObject* companion = nullptr;
 	String reason = CompanionManager::instance()->spawnCompanion(owner, characterOid, companion);
 
@@ -1970,7 +2032,7 @@ int CompanionManager::luaGetCompanionState(lua_State* L) {
 	lua_setfield(L, -2, "mode");
 	lua_pushstring(L, stance.toCharArray());
 	lua_setfield(L, -2, "stance");
-	lua_pushnumber(L, (lua_Number)ownerOid);
+	lua_pushinteger(L, (lua_Integer)ownerOid);
 	lua_setfield(L, -2, "ownerOid");
 	lua_pushboolean(L, companion->isDead());
 	lua_setfield(L, -2, "dead");

@@ -2339,11 +2339,8 @@ void PlayerObjectImplementation::logout(bool doLock) {
 	if (serverControlled)
 		return;
 
-	CreatureObject* ownerCreature = dynamic_cast<CreatureObject*>(parent.get().get());
-
-	if (ownerCreature != nullptr)
-		CompanionManager::instance()->dismissForOwner(ownerCreature);
-
+	// Companions are not dismissed here: this only starts the logout, which can
+	// still be cancelled. disconnect() and setLinkDead() dismiss them.
 	Locker _locker(parent.get());
 
 	try {

@@ -28,6 +28,8 @@ public:
 	bool moving = false;
 	bool pathFailing = false;
 	Time pathFailedSince;
+	bool pathSearched = false;
+	Time lastPathSearch;
 	int healWait = 0;
 	Vector3 pathGoal;
 	Vector<WorldCoordinates>* path = nullptr;
@@ -93,6 +95,7 @@ private:
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);
+	void abortOpenTrade(CreatureObject* companion);
 
 	String spawnCompanion(CreatureObject* owner, uint64 characterOid, CreatureObject*& outCompanion);
 
