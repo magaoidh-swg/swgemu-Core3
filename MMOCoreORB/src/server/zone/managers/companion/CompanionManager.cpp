@@ -1065,14 +1065,20 @@ void CompanionManager::assist(CreatureObject* companion, const String& stance, c
 	if (!companion->isNextActionPast() || companion->getCommandQueueSize() != 0)
 		return;
 
+	bool fired = false;
+
 	for (int i = 0; i < rotation.size(); ++i) {
-		int result = runCommand(companion, rotation.get(i), targetId, "");
-
-		if (result == QueueCommand::INVALIDWEAPON || result == QueueCommand::GENERALERROR)
-			continue;
-
-		break;
+		if (runCommand(companion, rotation.get(i), targetId, "") == QueueCommand::SUCCESS) {
+			fired = true;
+			break;
+		}
 	}
+
+	// A refused special must not block the plain attack. doRecovery only
+	// auto-attacks once the creature is already in combat. runCommand stamps
+	// the weapon delay; executeObjectControllerAction would discard it.
+	if (!fired)
+		runCommand(companion, "attack", targetId, "");
 }
 
 void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop) {
