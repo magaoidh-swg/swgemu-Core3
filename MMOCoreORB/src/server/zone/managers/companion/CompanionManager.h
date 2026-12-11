@@ -94,6 +94,7 @@ private:
 	void assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
+	void standUp(CreatureObject* companion);
 	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);
 	void abortOpenTrade(CreatureObject* companion);
 
