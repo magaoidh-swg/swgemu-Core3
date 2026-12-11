@@ -967,6 +967,19 @@ int CompanionManager::runCommand(CreatureObject* creature, const String& command
 
 	queueCommand->onComplete(0, creature, duration);
 
+	// Action counter 0 makes CommandQueue::clearQueueAction drop the duration.
+	// Pace non-immediate commands the way CommandQueue::handleRunningState does.
+	if (queueCommand->getDefaultPriority() != QueueCommand::IMMEDIATE) {
+		Time* nextActionTime = creature->getNextActionTime();
+
+		if (nextActionTime != nullptr) {
+			nextActionTime->updateToCurrentTime();
+
+			if (duration > 0.f)
+				nextActionTime->addMiliTime((uint64)(duration * 1000.f));
+		}
+	}
+
 	return QueueCommand::SUCCESS;
 }
 
