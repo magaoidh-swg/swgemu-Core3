@@ -107,6 +107,56 @@ function createTrainerConversationTemplate(templateName, typeOfTrainer)
 	}
 	trainerConvoTemplate:addScreen(nsf_skill_points);
 
+	-- Companion training. Empty until the handler adds options, and only
+	-- when the player has a spawned companion in the group beside this trainer.
+	companion_skills = ConvoScreen:new {
+		id = "companion_skills",
+		leftDialog = "",
+		stopConversation = "false",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_skills);
+
+	companion_again = ConvoScreen:new {
+		id = "companion_again",
+		leftDialog = "",
+		stopConversation = "false",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_again);
+
+	companion_learn = ConvoScreen:new {
+		id = "companion_learn",
+		leftDialog = "",
+		stopConversation = "false",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_learn);
+
+	companion_confirm = ConvoScreen:new {
+		id = "companion_confirm",
+		leftDialog = "",
+		stopConversation = "false",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_confirm);
+
+	companion_cancel = ConvoScreen:new {
+		id = "companion_cancel",
+		leftDialog = "",
+		stopConversation = "false",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_cancel);
+
+	companion_end = ConvoScreen:new {
+		id = "companion_end",
+		leftDialog = "",
+		stopConversation = "true",
+		options = {}
+	}
+	trainerConvoTemplate:addScreen(companion_end);
+
 	addConversationTemplate(templateName, trainerConvoTemplate);
 end
 

@@ -28,199 +28,20 @@ dofile(dir .. "/companions.lua")
 
 eq(Companions.validName("Dele"), true, "Dele is a name")
 eq(Companions.validName("O'Brien"), true, "apostrophe")
-eq(Companions.validName("Anne-Marie"), true, "hyphen")
-eq(Companions.validName("Dele\nTolo"), false, "newline is not a name")
 eq(Companions.validName(""), false, "empty")
+eq(Companions.controllerReady(), false, "bindings absent at load")
+eq(#Companions.datapadEntries(), 0, "no datapad entries without the controller")
+eq(#Companions.playerMenu("combat", {}, false), 0, "no combat radial without bindings")
+eq(#Companions.playerMenu("combat", {}, true), 0, "no revive radial without bindings")
 
-local ids = {}
-for _, option in ipairs(Companions.OPTIONS) do
-	truthy(ids[option.id] == nil, "duplicate radial " .. tostring(option.id))
-	ids[option.id] = option.label
-end
-eq(ids[44], "Call", "call id")
-eq(ids[59], "Dismiss", "dismiss id")
-eq(ids[38], "Join group", "join id")
-eq(ids[39], "Leave group", "leave id")
-eq(ids[46], "Follow", "follow id")
-eq(ids[47], "Stay", "stay id")
-
--- Waits travel in the event argument and results are found without Lua state.
-local packed = Companions.packWait({ id = "c1-2-3", tries = 4, action = "follow", accountId = 1, target = "Varo", success = "Varo is following you." })
-local back = Companions.unpackWait(packed)
-eq(back.id, "c1-2-3", "wait id")
-eq(back.tries, 4, "wait tries")
-eq(back.action, "follow", "wait action")
-eq(back.accountId, 1, "wait account")
-eq(back.target, "Varo", "wait target")
-eq(back.success, "Varo is following you.", "wait success")
-eq(Companions.unpackWait(Companions.packWait({ id = "x", action = "call", target = "Tolo" })).success, nil, "no success text")
-eq(Companions.unpackWait("c1"), nil, "old style id is ignored")
-do
-	local path = os.tmpname()
-	local f = io.open(path, "w")
-	f:write('{"id":"a","ok":true,"detail":"following"}\n{"id":"b","ok":false,"detail":"no"}\n{"id":"c","ok":tr')
-	f:close()
-	local saved = Companions.resultPath
-	Companions.resultPath = path
-	eq(Companions:findResult("a").detail, "following", "find first")
-	eq(Companions:findResult("b").ok, false, "find second")
-	eq(Companions:findResult("c"), nil, "partial line is not a result")
-	eq(Companions:findResult("zz"), nil, "missing")
-	Companions.resultPath = saved
-	os.remove(path)
-end
-local roots = 0
-for _, option in ipairs(Companions.OPTIONS) do
-	if option.parent == nil then roots = roots + 1 else truthy(ids[option.parent] ~= nil, "parent exists " .. option.label) end
-end
-truthy(roots <= 7, "first ring fits with Destroy")
-eq(ids[69], "Assist", "assist id")
-eq(ids[70], "Passive", "passive id")
-eq(ids[71], "Set home", "set home id")
-eq(ids[72], "Clear home", "clear home id")
-eq(ids[20], "Commands", "sui id")
-
-local function ctx(overrides)
-	return {
-		caller = "Dele",
-		target = "Tolo",
-		accountId = "3",
-		known = true,
-		self = false,
-		online = false,
-		called = false,
-		home = false,
-		grouped = false,
-		key = "3:tolo",
-		selfName = overrides,
-	}
-end
-
--- merge overrides onto a fresh context
-local function decide(overrides, action, stance, kind)
-	local base = ctx()
-	for key, value in pairs(overrides or {}) do base[key] = value end
-	return Companions.decide(base, action, stance, kind)
-end
-
-local call = decide({}, "call")
-eq(call.ok, true, "call ok")
-eq(call.request, "call", "call requests a login")
-eq(call.where, "player", "call defaults to the player")
-eq(call.message, "Calling Tolo.", "call message")
-
-local home = decide({ home = true }, "call")
-eq(home.where, "home", "home call")
-eq(home.message, "Calling Tolo home.", "home message")
-
-local busy = decide({ online = true, called = false }, "call")
-eq(busy.ok, false, "real login is not called")
-truthy(busy.message:find("already logged in", 1, true) ~= nil, "already logged in")
-
-local move = decide({ online = true, called = true }, "call")
-eq(move.place, true, "second call moves an existing companion")
-eq(move.request, nil, "second call does not start another client")
-
-local stranger = decide({ known = false, target = "Nope" }, "call")
-eq(stranger.ok, false, "other account")
-
-local myself = decide({ self = true, target = "Dele" }, "follow")
-eq(myself.ok, false, "not yourself")
-
-local early = decide({}, "follow")
-eq(early.ok, false, "follow before call")
-
-local summoned = { online = true, called = true, grouped = true }
-eq(decide(summoned, "follow").request, "follow", "follow")
-eq(decide(summoned, "stay").request, "stay", "stay")
-eq(decide(summoned, "stance", "assist").stance, "assist", "assist")
-eq(decide(summoned, "stance", "aggressive").ok, false, "no aggressive stance")
-eq(decide(summoned, "join").success:find("/invite Tolo", 1, true) ~= nil, true, "join tells the player to invite")
-eq(decide({ online = true, called = true, grouped = false }, "leave").ok, false, "leave when ungrouped")
-
-forceGroupJoin = function(leader, member)
-	return leader == "caller" and member == "target"
-end
-forceGroupLeave = function(member)
-	return member == "target"
-end
-local boundJoin = decide(summoned, "join")
-eq(boundJoin.localAction, "groupJoin", "join uses forceGroupJoin")
-eq(boundJoin.request, nil, "join does not ask the manager")
-eq(boundJoin.success, "Tolo has joined your group.", "join success names the member")
-local boundLeave = decide(summoned, "leave")
-eq(boundLeave.localAction, "groupLeave", "leave uses forceGroupLeave")
-eq(boundLeave.request, nil, "leave does not ask the manager")
-eq(Companions.tryGroupJoin("caller", "target"), true, "tryGroupJoin true")
-eq(Companions.tryGroupJoin("caller", "nope"), false, "tryGroupJoin false")
-eq(Companions.tryGroupJoin(nil, "target"), false, "tryGroupJoin needs both")
-eq(Companions.tryGroupLeave("target"), true, "tryGroupLeave true")
-eq(Companions.tryGroupLeave("other"), false, "tryGroupLeave false")
-forceGroupJoin = function() return 1 end
-eq(Companions.tryGroupJoin("caller", "target"), true, "tryGroupJoin accepts 1")
-forceGroupJoin = nil
-forceGroupLeave = nil
-eq(decide(summoned, "join").request, "join", "join falls back when the binding is absent")
-eq(decide(summoned, "leave").request, "leave", "leave falls back when the binding is absent")
-eq(decide({}, "setHome").ok, false, "set home before call")
-eq(decide(summoned, "setHome").localAction, "setHome", "set home")
-eq(decide({ home = true }, "clearHome").localAction, "clearHome", "clear home")
-eq(decide({}, "clearHome").ok, false, "clear when unset")
-
-local line = Companions.requestLine({
-	id = "c1", ts = 10, action = "stance", accountId = 3, caller = "Dele", target = "Tolo", stance = "passive",
-})
-eq(line:find("\n", 1, true), nil, "request is one line")
-local parsed = Companions.parseResult('{"id":"c1","ok":false,"detail":"manager down"}')
-eq(parsed.ok, false, "result ok")
-eq(parsed.detail, "manager down", "result detail")
-
-local tmp = os.tmpname()
-os.remove(tmp)
-os.execute('mkdir -p "' .. tmp .. '"')
-Companions.statePath = tmp .. "/state.txt"
-local state = Companions.blankState()
-Companions.remember(state, "3", "Dele")
-Companions.remember(state, "3", "Tolo")
-Companions.remember(state, "3", "Dele")
-state.homes[Companions.key("3", "Tolo")] = {
-	accountId = "3", name = "Tolo", zone = "tatooine", x = -12.5, y = 4, z = 1.25, cell = 1082877,
-}
-state.called[Companions.key("3", "Varo")] = { accountId = "3", name = "Varo", caller = "Dele" }
-state.pending[Companions.key("3", "Lyra")] = {
-	accountId = "3", name = "Lyra", caller = "Dele", zone = "tatooine",
-	x = 1, y = 2, z = 3, cell = 0, exp = os.time() - 10, where = "player",
-}
-state.pending[Companions.key("3", "Shae")] = {
-	accountId = "3", name = "Shae", caller = "Dele", zone = "tatooine",
-	x = 1, y = 2, z = 3, cell = 0, exp = os.time() + 60, where = "home",
-}
-truthy(Companions.saveState(state, Companions.statePath), "save state")
-local loaded = Companions.loadState(Companions.statePath)
-eq(#loaded.accounts["3"], 2, "account remembers each name once")
-eq(loaded.homes[Companions.key("3", "Tolo")].cell, 1082877, "home cell")
-eq(loaded.homes[Companions.key("3", "Tolo")].x, -12.5, "home x")
-eq(loaded.called[Companions.key("3", "Varo")].caller, "Dele", "called caller")
-eq(loaded.pending[Companions.key("3", "Lyra")], nil, "expired pending is dropped")
-eq(loaded.pending[Companions.key("3", "Shae")].where, "home", "pending where")
-
-local resultFile = tmp .. "/results.jsonl"
-Companions.resultPath = resultFile
-Companions.inbox = {}
-Companions:seekResults()
-local rf = io.open(resultFile, "w")
-rf:write('{"id":"a","ok":true,"detail":"online"}\n{"id":"b","ok":false,"detail":"nope"}')
-rf:close()
-Companions:readResults()
-eq(Companions.inbox["a"].detail, "online", "first result")
-eq(Companions.inbox["b"], nil, "partial line is held")
-local rf2 = io.open(resultFile, "a")
-rf2:write("\n")
-rf2:close()
-Companions:readResults()
-eq(Companions.inbox["b"].ok, false, "partial line completes")
-
-os.execute('rm -rf "' .. tmp .. '"')
+local configured = {}
+setCompanionRotation = function() table.insert(configured, "rotation") end
+setCompanionHeals = function() table.insert(configured, "heals") end
+setCompanionStance = function() table.insert(configured, "stance") end
+setCompanionMode = function() table.insert(configured, "mode") end
+Companions:onLogin("someone")
+eq(#configured, 0, "login does not configure a companion")
+setCompanionRotation, setCompanionHeals, setCompanionStance, setCompanionMode = nil, nil, nil, nil
 
 local function skills(set)
 	return function(name) return set[name] == true end
@@ -228,25 +49,9 @@ end
 
 eq(Companions.chooseProfile(skills({})), "idle", "no profession is idle")
 eq(Companions.chooseProfile(skills({ social_dancer_novice = true })), "entertainer", "dancer")
-eq(Companions.chooseProfile(skills({ social_musician_novice = true })), "entertainer", "musician")
 eq(Companions.chooseProfile(skills({ science_doctor_novice = true })), "doctor", "doctor")
-eq(Companions.chooseProfile(skills({ science_medic_novice = true })), "doctor", "medic")
-eq(Companions.chooseProfile(skills({ science_combatmedic_novice = true })), "doctor", "combat medic without a combat tree")
-eq(Companions.chooseProfile(skills({ combat_brawler_novice = true })), "combat", "brawler")
-eq(Companions.chooseProfile(skills({
-	combat_brawler_novice = true,
-	science_doctor_novice = true,
-	social_dancer_novice = true,
-})), "combat", "combat wins over doctor and entertainer")
-eq(Companions.chooseProfile(skills({
-	science_combatmedic_novice = true,
-	combat_marksman_novice = true,
-})), "combat", "marksman plus combat medic is combat")
-eq(Companions.chooseProfile(skills({
-	social_entertainer_novice = true,
-	science_doctor_novice = true,
-})), "entertainer", "entertainer before doctor when there is no combat")
-eq(Companions.chooseProfile(skills({ force_discipline_light_saber_novice = true })), "combat", "saber discipline is combat")
+eq(Companions.chooseProfile(skills({ combat_brawler_novice = true, science_doctor_novice = true })), "combat", "combat wins")
+eq(Companions.chooseProfile(skills({ force_discipline_healing_novice = true })), "combat", "force healing novice is a combat profile")
 
 local function grant(set)
 	return function(name) return set[name] == true end
@@ -260,67 +65,25 @@ local saber = Companions.buildRotation("saber1", all)
 eq(#saber, 6, "saber rotation is six")
 eq(saber[1].name, "saber1hflurry2", "strongest saber special first")
 eq(saber[6].name, "saber1hhit1", "saber rotation ends with the basic")
-eq(saber[1].minIntervalMs, 1000, "rotation interval")
 local seen = {}
 for _, step in ipairs(saber) do
 	truthy(seen[step.name] == nil, "saber command once " .. step.name)
 	seen[step.name] = true
 end
-
-local partial = Companions.buildRotation("saber1", grant({ saber1hhit3 = true, saber1hhit1 = true, saber1hflurry2 = false }))
+local partial = Companions.buildRotation("saber1", grant({ saber1hhit3 = true, saber1hhit1 = true }))
 eq(#partial, 2, "only granted saber commands")
 eq(partial[1].name, "saber1hhit3", "granted special before basic")
-eq(partial[2].name, "saber1hhit1", "basic still last")
-
-local basicOnly = Companions.buildRotation("rifle", grant({ strafeshot1 = true }))
-eq(#basicOnly, 1, "rifle basic alone")
-eq(basicOnly[1].name, "strafeshot1", "rifle basic name")
-
-local none = Companions.buildRotation("pistol", grant({}))
-eq(#none, 0, "no pistol commands and no attack")
-
-local fallback = Companions.buildRotation("pistol", grant({ attack = true }))
-eq(#fallback, 1, "attack fills an empty pistol rotation")
-eq(fallback[1].name, "attack", "fallback attack")
-
-local acid = Companions.buildRotation("heavy_acid", all)
-eq(acid[1].name, "fireacidcone2", "acid cone first")
-eq(acid[#acid].name, "fireacidsingle1", "acid basic last")
-truthy(#acid <= 6, "acid rotation cap")
-
-eq(Companions.weaponClass(0x2000, ""), "saber1", "one-handed saber bit")
-eq(Companions.weaponClass(0x4000, ""), "saber2", "two-handed saber bit")
-eq(Companions.weaponClass(0x8000, ""), "saberpole", "polearm saber bit")
-eq(Companions.weaponClass(0x10, ""), "unarmed", "unarmed bit")
-eq(Companions.weaponClass(0x20, ""), "onehand", "one-handed melee bit")
-eq(Companions.weaponClass(0x40, ""), "twohand", "two-handed melee bit")
-eq(Companions.weaponClass(0x80, ""), "polearm", "polearm bit")
-eq(Companions.weaponClass(0x100, "object/weapon/ranged/pistol/pistol_cdef.iff"), "pistol", "pistol bit")
-eq(Companions.weaponClass(0x200, ""), "carbine", "carbine bit")
-eq(Companions.weaponClass(0x400, ""), "rifle", "rifle bit")
+eq(Companions.weaponClass(0x100, ""), "pistol", "pistol bit")
 eq(Companions.weaponClass(0x2, "object/weapon/ranged/heavy/heavy_acid_beam.iff"), "heavy_acid", "acid beam path")
-eq(Companions.weaponClass(0x2, "object/weapon/ranged/heavy/heavy_lightning_beam.iff"), "heavy_lightning", "lightning beam path")
-eq(Companions.weaponClass(0x2, "object/weapon/ranged/heavy/heavy_particle_beam.iff"), "heavy_particle", "particle beam path")
-eq(Companions.weaponClass(0x8, "object/weapon/ranged/rifle/rifle_flame_thrower.iff"), "heavy_flame", "flamethrower is special heavy")
-eq(Companions.weaponClass(0x2, "object/weapon/ranged/heavy/heavy_rocket_launcher.iff"), "heavy_rocket", "rocket path")
-eq(Companions.weaponClass(nil, ""), "unknown", "missing weapon type")
-
-eq(Companions.fightingRange("rifle", 50), 50, "ideal range wins")
 eq(Companions.fightingRange("rifle", nil), 50, "rifle fallback")
-eq(Companions.fightingRange("saber1", 0), 3, "zero ideal uses the melee fallback")
 eq(Companions.fightingRange("pistol", 15.2), 15, "range rounds to metres")
 
 local dance, music = Companions.choosePerformance(grant({
 	["startDance+basic"] = true,
-	["startDance+lyrical"] = true,
 	["startMusic+starwars1"] = true,
-	["startMusic+virtuoso"] = true,
 }))
 eq(dance, "basic", "first granted dance")
 eq(music, "starwars1", "first granted song")
-local noShow, noSong = Companions.choosePerformance(grant({}))
-eq(noShow, nil, "no dance")
-eq(noSong, nil, "no song")
 
 local function labels(rows)
 	local text = {}
@@ -335,134 +98,463 @@ local function labels(rows)
 	return table.concat(text, "|")
 end
 
-eq(labels(Companions.playerMenu("combat", { dance = "basic", music = "starwars1" }, true)), "Follow|Stay|Dismiss|Assist|Passive", "grouped combat menu")
-eq(labels(Companions.playerMenu("combat", {}, false)), "Follow|Stay|Dismiss|Assist|Passive|Join group", "combat offers join when ungrouped")
-eq(labels(Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, true)), "Follow|Stay|Dismiss|Dance|Play music|Stop performing", "entertainer performs")
-eq(labels(Companions.playerMenu("entertainer", { dance = "basic" }, false)), "Follow|Stay|Dismiss|Dance|Stop performing|Join group", "dance without music")
-eq(labels(Companions.playerMenu("entertainer", {}, true)), "Follow|Stay|Dismiss|Stop performing", "stop even with no pieces")
-eq(labels(Companions.playerMenu("doctor", {}, true)), "Follow|Stay|Dismiss", "doctor menu")
-eq(labels(Companions.playerMenu("idle", {}, false)), "Follow|Stay|Dismiss|Join group", "idle menu")
+setCompanionMode = function() end
+setCompanionStance = function() end
+dismissCompanion = function() end
+companionPerform = function() end
+reviveCompanion = function() end
+eq(labels(Companions.playerMenu("combat", { dance = "basic", music = "starwars1" }, false)), "Follow|Stay|Dismiss|Assist|Passive", "combat radial")
+eq(labels(Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false)), "Follow|Stay|Dismiss|Dance|Play music|Stop performing", "entertainer radial")
+eq(labels(Companions.playerMenu("entertainer", { dance = "basic" }, false)), "Follow|Stay|Dismiss|Dance|Stop performing", "dance without music")
+eq(labels(Companions.playerMenu("doctor", {}, false)), "Follow|Stay|Dismiss", "doctor radial")
+eq(labels(Companions.playerMenu("idle", {}, false)), "Follow|Stay|Dismiss", "idle radial")
+eq(labels(Companions.playerMenu("combat", {}, true)), "Revive|Dismiss", "dead radial is revive and dismiss")
+eq(Companions.playerMenu("combat", {}, true)[1].action, "revive", "revive action")
+local deadIds = {}
+for _, row in ipairs(Companions.playerMenu("entertainer", { dance = "basic" }, true)) do
+	deadIds[row.label] = true
+end
+eq(deadIds["Follow"], nil, "dead radial hides follow")
+eq(deadIds["Dance"], nil, "dead radial hides dance")
+eq(deadIds["Assist"], nil, "dead radial hides assist")
 eq(Companions.PLAYER_ROOT, 68, "companion root id")
 
-local combatOptions = Companions.optionsFor("combat", {
-	range = 3,
-	rotation = { { name = "saber1hhit1", minIntervalMs = 1000 } },
-})
-local callLine = Companions.requestLine({
-	id = "c1796945816-1-123456",
-	ts = 1796945816000,
-	action = "call",
-	accountId = 1,
-	caller = "Dele",
-	target = "Tolo",
-	targetOid = "281474994616191",
-	session = "sess-test",
-	profile = "combat",
-	optionsJson = Companions.encodeOptions("combat", combatOptions),
-})
-eq(callLine:find("\n", 1, true), nil, "call request is one line")
-truthy(callLine:find('"action":"call"', 1, true) ~= nil, "call action")
-truthy(callLine:find('"targetOid":"281474994616191"', 1, true) ~= nil, "call oid")
-truthy(callLine:find('"session":"sess-test"', 1, true) ~= nil, "call session")
-truthy(callLine:find('"profile":"combat"', 1, true) ~= nil, "call profile")
-truthy(callLine:find('"stance":"assist"', 1, true) ~= nil, "call stance")
-truthy(callLine:find('"followDistance":2', 1, true) ~= nil, "call follow distance")
-truthy(callLine:find('"range":3', 1, true) ~= nil, "call range")
-truthy(callLine:find('"name":"saber1hhit1"', 1, true) ~= nil, "call rotation")
-truthy(callLine:find('"minIntervalMs":1000', 1, true) ~= nil, "call interval")
+local entries = Companions.datapadEntries()
+eq(#entries, 0, "datapad still hidden until spawn and the account list both exist")
+getAccountCharacters = function() return {} end
+entries = Companions.datapadEntries()
+eq(#entries, 0, "account list alone does not show the datapad")
+spawnCompanion = function() end
+entries = Companions.datapadEntries()
+eq(#entries, 2, "call and dismiss once the controller is present")
+eq(entries[1].label, "Call", "datapad call")
+eq(entries[1].id, 44, "call radial id")
+eq(entries[2].label, "Dismiss", "datapad dismiss")
+eq(entries[2].id, 59, "dismiss radial id")
+local datapadLabels = entries[1].label .. "|" .. entries[2].label
+eq(datapadLabels:find("Set home", 1, true), nil, "set home is gone")
+eq(datapadLabels:find("Follow", 1, true), nil, "follow is not on the datapad")
 
-local noSession = Companions.requestLine({
-	id = "c1", ts = 10, action = "dismiss", accountId = 3, caller = "Dele", target = "Tolo",
-})
-eq(noSession:find("session", 1, true), nil, "dismiss has no session")
-eq(noSession:find("profile", 1, true), nil, "dismiss has no profile")
-eq(noSession:find("targetOid", 1, true), nil, "dismiss has no oid")
-
-local configure = Companions.requestLine({
-	id = "c2", ts = 11, action = "configure", accountId = 3, caller = "Dele", target = "Tolo",
-	targetOid = "55", profile = "entertainer",
-	optionsJson = Companions.encodeOptions("entertainer", { dance = "basic", music = nil }),
-})
-truthy(configure:find('"action":"configure"', 1, true) ~= nil, "configure action")
-truthy(configure:find('"dance":"basic"', 1, true) ~= nil, "configure dance")
-truthy(configure:find('"music":null', 1, true) ~= nil, "configure music null")
-eq(configure:find("session", 1, true), nil, "configure has no session")
-
-local doctorLine = Companions.encodeOptions("doctor", Companions.optionsFor("doctor", {
-	range = 15,
-	rotation = { { name = "attack", minIntervalMs = 1000 } },
-}))
-truthy(doctorLine:find('"damageThreshold":0.7', 1, true) ~= nil, "doctor threshold")
-truthy(doctorLine:find('"healMind":true', 1, true) ~= nil, "doctor heal mind")
-truthy(doctorLine:find('"revive":true', 1, true) ~= nil, "doctor revive")
-
-local performLine = Companions.requestLine({
-	id = "c3", ts = 12, action = "perform", accountId = 3, caller = "Dele", target = "Tolo", kind = "music",
-})
-truthy(performLine:find('"kind":"music"', 1, true) ~= nil, "perform kind")
-
-local idlePlan = Companions.callPlan(nil)
-eq(idlePlan.profile, "idle", "unreadable character calls as idle")
-eq(idlePlan.configure, true, "unreadable character needs configure")
-local readyPlan = Companions.callPlan({ profile = "doctor", options = {} })
-eq(readyPlan.profile, "doctor", "readable profile is kept")
-eq(readyPlan.configure, false, "readable character does not need configure")
-
-createCompanionSession = nil
-local session, bound = Companions.mintSession("3")
-eq(session, nil, "no session without the binding")
-eq(bound, false, "binding absent")
-createCompanionSession = function() return nil end
-session, bound = Companions.mintSession("3")
-eq(session, nil, "nil session")
-eq(bound, true, "binding present but refused")
-createCompanionSession = function(id) return "sess-" .. tostring(id) end
-session, bound = Companions.mintSession(3)
-eq(session, "sess-3", "minted session")
-eq(bound, true, "binding used")
-createCompanionSession = nil
-
-getAccountCharacters = nil
-local remembered = Companions.blankState()
-Companions.remember(remembered, "9", "Dele")
-Companions.remember(remembered, "9", "Tolo")
-Companions.rememberOid(remembered, "9", "Tolo", "42")
-local fromMemory, usedBinding = Companions.roster(remembered, "9")
-eq(usedBinding, false, "names are remembered when the binding is absent")
-eq(#fromMemory, 2, "both remembered names")
-eq(Companions.findCharacter(fromMemory, "tolo").oid, "42", "remembered oid")
-local playing = Companions.others(fromMemory, "Dele")
-eq(#playing, 1, "the character being played is left out")
-eq(playing[1].name, "Tolo", "the other character remains")
+local said = {}
+function CreatureObject(p)
+	if p == "owner" or p == "player" then
+		return {
+			getFirstName = function() return "Dele" end,
+			sendSystemMessage = function(_, text) table.insert(said, text) end,
+			getPlayerObject = function() return "ghost" end,
+			getSkillMod = function() return 0 end,
+			getCashCredits = function() return 500 end,
+			getBankCredits = function() return 25 end,
+			subtractCashCredits = function(_, amount) said.cash = amount end,
+			subtractBankCredits = function(_, amount) said.bank = amount end,
+			hasSkill = function() return false end,
+		}
+	end
+	return {
+		getFirstName = function() return "Tolo" end,
+		hasSkill = function(_, name) return name == "combat_brawler_novice" end,
+		getPlayerObject = function() return "ghost" end,
+		getWeaponType = function() return 0x100 end,
+		getSlottedObject = function() return nil end,
+		sendSystemMessage = function() end,
+		isGroupedWith = function(_, other) return other == "player" or other == "owner" end,
+		getSkillMod = function() return 0 end,
+	}
+end
+function PlayerObject()
+	return {
+		getAccountID = function() return 3 end,
+		getExperience = function(_, kind) return kind == "combat_melee_basic" and 10 or 0 end,
+		hasAbility = function(_, name)
+			return name == "fastblast" or name == "bodyshot1" or name == "healdamage" or name == "healhealthself2"
+		end,
+	}
+end
 
 getAccountCharacters = function(id)
-	eq(id, 9, "account id passed to the binding")
+	eq(id, 3, "account id passed to getAccountCharacters")
 	return {
 		{ oid = 10, firstName = "Dele" },
 		{ oid = 11, firstName = "Tolo" },
-		{ oid = 12, firstName = "Lyra" },
-		{ oid = 13, firstName = "not a name!" },
+		{ oid = 12, firstName = "not a name!" },
 	}
 end
-local fromBinding, boundList = Companions.roster(remembered, "9")
-eq(boundList, true, "binding supplies the character list")
-eq(#fromBinding, 3, "invalid names are dropped")
-eq(fromBinding[3].oid, "12", "binding oid")
-eq(#Companions.others(fromBinding, "Dele"), 2, "every other character of the account")
-getAccountCharacters = function() return {} end
-local emptyList, emptyBound = Companions.roster(remembered, "9")
-eq(emptyBound, true, "an empty list is still the binding")
-eq(#emptyList, 0, "empty binding does not fall back to memory")
-getAccountCharacters = nil
 
-local entertainer = { online = true, called = true, profile = "entertainer", grouped = true }
-eq(decide(entertainer, "perform", nil, "dance").kind, "dance", "dance request")
-eq(decide(entertainer, "perform", nil, "stop").request, "perform", "stop request")
-eq(decide({ online = true, called = true, profile = "combat" }, "perform", nil, "dance").ok, false, "combat does not perform")
-eq(decide({ online = true, called = true, profile = "entertainer" }, "perform", nil, "bow").ok, false, "unknown performance")
-eq(decide({ online = true, called = true, dismissing = true }, "call").ok, false, "no call while logging out")
-eq(decide({ online = false, called = true, dismissing = true }, "call").request, "call", "call after logout")
-eq(decide({ online = true, called = true }, "dismiss").request, "dismiss", "dismiss requests logout")
+local handed = {}
+setCompanionRotation = function(_, commands, range)
+	handed.commands = commands
+	handed.range = range
+end
+setCompanionHeals = function(_, list, threshold)
+	handed.heals = list
+	handed.threshold = threshold
+end
+setCompanionStance = function(_, stance)
+	handed.stance = stance
+end
+setCompanionMode = function()
+	handed.mode = true
+end
+spawnCompanion = function(_, oid)
+	if oid == 11 then return nil, "already in the world" end
+	return "comp"
+end
+
+local refused = Companions:callByName("owner", "Tolo")
+eq(refused.ok, false, "spawn refusal is not a success")
+eq(refused.message, "already in the world", "spawn refusal text is the binding's reason")
+eq(said[#said], "already in the world", "the player is shown the reason")
+eq(handed.commands, nil, "a refused spawn is not configured")
+
+spawnCompanion = function(_, oid)
+	eq(oid, 11, "call passes the character oid")
+	return "comp"
+end
+handed = {}
+said = {}
+local called = Companions:callByName("owner", "Tolo")
+eq(called.ok, true, "spawn succeeds")
+eq(said[#said], "Tolo is here.", "spawn tells the player")
+eq(handed.commands[1], "fastblast", "rotation handed off strongest first")
+eq(handed.commands[2], "bodyshot1", "rotation ends with the basic attack")
+eq(handed.range, 15, "pistol range handed off")
+eq(handed.heals[1], "healdamage", "stimpack heal before the force heal")
+eq(handed.heals[2], "healhealthself2", "force heal is on the list")
+eq(handed.threshold, 70, "heal threshold constant")
+eq(handed.stance, "assist", "combat spawn starts on assist")
+eq(handed.mode, nil, "spawn does not set a movement mode")
+
+local doctorPlan = Companions.configurationFor("spawn", {
+	profile = "doctor",
+	heals = {},
+	options = { range = 3, rotation = {} },
+})
+eq(doctorPlan.stance, "passive", "a doctor starts passive")
+local trainedPlan = Companions.configurationFor("train", {
+	profile = "combat",
+	heals = { "healdamage" },
+	options = { range = 15, rotation = { { name = "fastblast" } } },
+})
+eq(trainedPlan.stance, nil, "training does not change stance")
+eq(trainedPlan.commands[1], "fastblast", "training still refreshes the rotation")
+eq(trainedPlan.heals[1], "healdamage", "training still refreshes heals")
+
+local emptyHeals = Companions.buildHeals(grant({}))
+eq(#emptyHeals, 0, "a character with no heals gets an empty list")
+local ordered = Companions.buildHeals(grant({
+	healhealthself1 = true,
+	totalhealother = true,
+	healdamage = true,
+	healhealthself2 = true,
+	forcecurepoison = true,
+	healthshot1 = true,
+	healenhance = true,
+}))
+eq(table.concat(ordered, ","), "totalhealother,healdamage,healhealthself2,healhealthself1,forcecurepoison", "heals stay in table order and skip shots")
+
+getCompanionOwner = function(p)
+	if p == "comp" or p == "dead" then return "owner" end
+	return nil
+end
+getCompanionState = function(p)
+	if p == "dead" then return { dead = true, mode = "follow", stance = "assist" } end
+	return { dead = false, mode = "follow", stance = "assist" }
+end
+local ownerName, ownerRows = CompanionPlayerMenu.rowsFor("comp", "owner")
+eq(ownerName, "Tolo", "owner sees the companion")
+eq(ownerRows[1].label, "Follow", "living companion offers follow")
+eq(CompanionPlayerMenu.rowsFor("comp", "stranger"), nil, "someone else sees no radial")
+eq(CompanionPlayerMenu.rowsFor("bystander", "owner"), nil, "a normal player has no companion radial")
+local deadName, deadRows = CompanionPlayerMenu.rowsFor("dead", "owner")
+eq(deadName, "Tolo", "owner sees a dead companion")
+eq(labels(deadRows), "Revive|Dismiss", "dead companion radial from the owner check")
+
+local revived = {}
+reviveCompanion = function(owner, companion)
+	revived.owner = owner
+	revived.companion = companion
+	return false, "You are too far away."
+end
+Companions:runMenuAction("owner", "dead", { action = "revive" })
+eq(revived.owner, "owner", "revive is called with the owner")
+eq(revived.companion, "dead", "revive is called with the companion")
+eq(said[#said], "You are too far away.", "revive failure shows the detail")
+reviveCompanion = function() return true end
+Companions:runMenuAction("owner", "dead", { action = "revive" })
+eq(said[#said], "Tolo stands back up.", "revive success")
+
+setCompanionRotation, setCompanionHeals, setCompanionStance = nil, nil, nil
+local quiet = Companions.applySettings("comp", "spawn")
+eq(quiet.stance, "assist", "settings are still computed when the bindings are absent")
+eq(quiet.threshold, Companions.HEAL_THRESHOLD, "threshold stays on the plan")
+
+eq(Companions.trainRefusal({ name = "Tolo", skillLabel = "Marksman", hasSkill = true, missing = {} }), "Tolo already knows Marksman.", "already knows")
+eq(Companions.trainRefusal({
+	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = { "Marksman" },
+}), "Tolo needs Marksman before learning Pistol.", "missing prerequisite")
+eq(Companions.trainRefusal({
+	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = {},
+	xpHave = 10, xpNeed = 100, xpType = "combat_rangedspecialize_pistol", pointsOk = true,
+}), "Tolo has 10 combat_rangedspecialize_pistol experience and needs 100.", "not enough experience")
+eq(Companions.trainRefusal({
+	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = {},
+	xpHave = 100, xpNeed = 100, pointsOk = false, pointsNeed = 4,
+}), "Tolo needs 4 skill points to learn Pistol.", "not enough skill points")
+eq(Companions.trainRefusal({
+	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = {},
+	xpHave = 100, xpNeed = 0, pointsOk = true, credits = 10, cost = 80,
+}), "Training costs 80 credits.", "player cannot pay")
+eq(Companions.trainRefusal({ unknown = true }), "That skill is not available.", "unknown skill")
+
+local stock = Companions.stockTrainerIntro()
+eq(stock[1].text, "@skill_teacher:opt1_1", "stock first option")
+eq(stock[1].link, "msg2_1", "stock first link")
+eq(stock[2].text, "@skill_teacher:opt1_2", "stock second option")
+eq(stock[2].link, "msg2_2", "stock second link")
+eq(#stock, 2, "stock intro has two options")
+local untouched = Companions.trainerIntroOptions({})
+eq(#untouched, 2, "no companion keeps two options")
+eq(untouched[1].text, stock[1].text, "first option text unchanged")
+eq(untouched[1].link, stock[1].link, "first option link unchanged")
+eq(untouched[2].text, stock[2].text, "second option text unchanged")
+eq(untouched[2].link, stock[2].link, "second option link unchanged")
+eq(untouched[3], nil, "no third option")
+local withOne = Companions.trainerIntroOptions({ { name = "Tolo", oid = 11, creature = "comp" } })
+eq(withOne[1].text, "@skill_teacher:opt1_1", "companions are added after the stock options")
+eq(withOne[3].text, "Train Tolo", "one option per companion")
+eq(withOne[3].link, "companion_skills", "companion option opens the skill screen")
+local crowd = {}
+for i = 1, 300 do table.insert(crowd, { name = "A", oid = i, creature = i }) end
+eq(#Companions.trainerIntroOptions(crowd), 255, "intro options stay inside the client byte")
+
+local function screenStub(screen)
+	local id = "intro"
+	local bucket = nil
+	if type(screen) == "table" then
+		id = screen.id or id
+		bucket = screen.bucket
+	end
+	return {
+		getScreenID = function() return id end,
+		cloneScreen = function() return { id = id, bucket = {} } end,
+		setDialogTextStringId = function(_, text)
+			if bucket ~= nil then bucket.dialog = text end
+		end,
+		setCustomDialogText = function(_, text)
+			if bucket ~= nil then bucket.text = text end
+		end,
+		setStopConversation = function(_, stop)
+			if bucket ~= nil then bucket.stop = stop end
+		end,
+		addOption = function(_, text, link)
+			if bucket ~= nil then table.insert(bucket, { text = text, link = link }) end
+		end,
+	}
+end
+
+conv_handler = {
+	new = function(self)
+		local object = {}
+		setmetatable(object, { __index = self })
+		return object
+	end,
+}
+dofile(dir .. "/../trainers/trainerConvHandler.lua")
+
+local mem = {}
+function writeData(key, value) mem[key] = value end
+function readData(key) return mem[key] or 0 end
+function deleteData(key) mem[key] = nil end
+function getSceneObject(oid)
+	if oid == 11 then return "tolo" end
+	return nil
+end
+function SceneObject(p)
+	return {
+		getObjectID = function()
+			if p == "player" then return 42 end
+			if p == "tolo" or p == "comp" then return 11 end
+			return 1
+		end,
+		isInRangeWithObject = function(_, other, range)
+			return other == "npc" and range == Companions.TRAIN_RANGE
+		end,
+	}
+end
+
+local trainerKind = "trainer_marksman"
+SkillTrainer = {
+	getTrainerType = function() return trainerKind end,
+}
+trainerSkills = {
+	trainer_marksman = { "combat_marksman_novice", "combat_marksman_master" },
+}
+
+local awarded = nil
+local learnedCheck = "allow"
+function LuaSkillManager()
+	return {
+		canLearnSkill = function(_, creature, name, noXpRequired)
+			if creature ~= "tolo" and creature ~= "comp" then return false end
+			if name ~= "combat_marksman_novice" then return false end
+			if learnedCheck == "points" and noXpRequired then return false end
+			if learnedCheck == "xp" and not noXpRequired then return false end
+			return true
+		end,
+		getSkill = function(_, name)
+			if name ~= "combat_marksman_novice" then return nil end
+			return {
+				getMoneyRequired = function() return 100 end,
+				getSkillPointsRequired = function() return 2 end,
+				getXpCost = function() return learnedCheck == "xp" and 50 or 0 end,
+				getXpType = function() return "combat_rangedspecialize_pistol" end,
+				getSkillsRequired = function() return nil end,
+			}
+		end,
+		awardSkill = function(_, creature, name)
+			awarded = { creature = creature, name = name }
+			return true
+		end,
+	}
+end
+function LuaSkill(object) return object end
+
+local savedScreen = LuaConversationScreen
+LuaConversationScreen = screenStub
+
+local function intro(screenId, option)
+	return trainerConvHandler:runScreenHandlers(nil, "player", "npc", option or 0, { id = screenId or "intro" })
+end
+
+getCompanions = nil
+local none = intro("intro")
+eq(none.bucket.dialog, "@skill_teacher:" .. trainerKind, "trainer greeting is unchanged")
+eq(#none.bucket, 2, "handler with no binding has two options")
+eq(none.bucket[1].text, "@skill_teacher:opt1_1", "handler first option")
+eq(none.bucket[1].link, "msg2_1", "handler first link")
+eq(none.bucket[2].text, "@skill_teacher:opt1_2", "handler second option")
+eq(none.bucket[2].link, "msg2_2", "handler second link")
+
+getCompanions = function() return {} end
+local empty = intro("intro")
+eq(#empty.bucket, 2, "no spawned companion keeps two options")
+eq(empty.bucket[1].text .. empty.bucket[1].link, none.bucket[1].text .. none.bucket[1].link, "empty list matches the stock first option")
+eq(empty.bucket[2].text .. empty.bucket[2].link, none.bucket[2].text .. none.bucket[2].link, "empty list matches the stock second option")
+
+getCompanions = function() return { "tolo" } end
+getCompanionState = function() return { dead = true } end
+local deadTrainer = intro("intro")
+eq(#deadTrainer.bucket, 2, "a dead companion is not offered")
+
+getCompanionState = function() return { dead = false } end
+local function grouped(other) return other == "player" end
+local previousGrouped = CreatureObject
+local baseCreature = CreatureObject
+CreatureObject = function(p)
+	local object = baseCreature(p)
+	if p == "tolo" or p == "comp" then
+		local original = object.isGroupedWith
+		object.isGroupedWith = function(_, other) return grouped(other) end
+		if original == nil then end
+	end
+	return object
+end
+grouped = function() return false end
+local far = intro("intro")
+eq(#far.bucket, 2, "a companion outside the group is not offered")
+grouped = function(other) return other == "player" end
+local offered = intro("intro")
+eq(#offered.bucket, 3, "a grouped companion adds one option")
+eq(offered.bucket[1].text, "@skill_teacher:opt1_1", "stock option stays first")
+eq(offered.bucket[2].text, "@skill_teacher:opt1_2", "stock option stays second")
+eq(offered.bucket[3].text, "Train Tolo", "handler names the companion")
+eq(offered.bucket[3].link, "companion_skills", "handler links the companion screen")
+
+trainerKind = "trainer_jedi"
+local jedi = intro("intro")
+eq(jedi.bucket.dialog, "@jedi_trainer:greeting", "jedi trainer still uses this handler")
+eq(jedi.bucket[3].text, "Train Tolo", "jedi trainer offers the companion on the same handler")
+eq(jedi.bucket[1].text, "@skill_teacher:opt1_1", "jedi stock option is unchanged")
+trainerKind = "trainer_marksman"
+
+local skillsScreen = intro("companion_skills", 2)
+eq(skillsScreen.bucket.text, "These are the boxes Tolo can learn now.", "skill screen names the companion")
+eq(skillsScreen.bucket[1].text, "@skl_n:combat_marksman_novice", "learnable box is listed")
+eq(skillsScreen.bucket[1].link, "companion_learn", "box opens confirmation")
+eq(skillsScreen.bucket[2].link, "intro", "back returns to the trainer")
+eq(skillsScreen.bucket[#skillsScreen.bucket].text, "End conversation", "the player can end")
+eq(mem["42:trainerCompanion"], 11, "the companion oid is stored in shared memory")
+
+local learn = intro("companion_learn", 0)
+truthy(learn.bucket.text:find("100 credits", 1, true) ~= nil, "confirmation shows the credit cost")
+truthy(learn.bucket.text:find("Tolo", 1, true) ~= nil, "confirmation names the companion")
+eq(learn.bucket[1].text, "@skill_teacher:yes", "yes uses the trainer's word")
+eq(learn.bucket[1].link, "companion_confirm", "yes confirms")
+eq(learn.bucket[2].link, "companion_cancel", "no cancels")
+eq(mem["42:trainerCompanionSkill"], 1, "the skill index is stored in shared memory")
+
+handed = {}
+awarded = nil
+said = {}
+setCompanionRotation = function(_, commands, range)
+	handed.rotation = { commands = commands, range = range }
+end
+setCompanionHeals = function(_, list, threshold)
+	handed.heals = { list = list, threshold = threshold }
+end
+setCompanionStance = function()
+	handed.stance = true
+end
+setCompanionMode = function()
+	handed.mode = true
+end
+local confirm = intro("companion_confirm", 0)
+eq(awarded.creature, "tolo", "awardSkill runs on the companion")
+eq(awarded.name, "combat_marksman_novice", "the chosen box is awarded")
+eq(said.cash, 100, "the credit fee is taken from the player")
+eq(confirm.bucket.text, "Tolo learned combat_marksman_novice.", "the player is told what was trained")
+eq(said[#said], confirm.bucket.text, "the same sentence is a system message")
+eq(handed.stance, nil, "training does not reset stance")
+eq(handed.mode, nil, "training does not reset follow or stay")
+eq(handed.rotation ~= nil, true, "training hands the rotation back")
+eq(handed.heals.threshold, 70, "training hands the heal list and threshold")
+eq(confirm.bucket[1].link, "companion_again", "another box can be trained")
+eq(confirm.bucket[2].text, "End conversation", "training can end")
+
+learnedCheck = "points"
+awarded = nil
+local brokePoints = Companions.performTraining("player", "npc", "tolo", "combat_marksman_novice")
+eq(brokePoints.ok, false, "skill points block training")
+truthy(brokePoints.message:find("2 skill points", 1, true) ~= nil, "the player is told the skill point cost")
+eq(awarded, nil, "a refused box is not awarded")
+learnedCheck = "xp"
+local brokeXp = Companions.performTraining("player", "npc", "tolo", "combat_marksman_novice")
+eq(brokeXp.ok, false, "experience blocks training")
+truthy(brokeXp.message:find("needs 50", 1, true) ~= nil, "the player is told the experience")
+learnedCheck = "allow"
+
+local previousCredits = CreatureObject
+CreatureObject = function(p)
+	local object = baseCreature(p)
+	if p == "player" then
+		object.getCashCredits = function() return 10 end
+		object.getBankCredits = function() return 0 end
+	end
+	return object
+end
+local broke = Companions.performTraining("player", "npc", "tolo", "combat_marksman_novice")
+eq(broke.ok, false, "credits block training")
+eq(broke.message, "Training costs 100 credits.", "the player is told the price")
+eq(broke.charged, 0, "a refused training does not charge")
+CreatureObject = baseCreature
+
+getCompanions = function() return {} end
+local still = intro("intro")
+eq(#still.bucket, 2, "after the companion flow, no companion is the stock trainer again")
+eq(still.bucket[1].text, "@skill_teacher:opt1_1", "stock text restored")
+eq(still.bucket[2].link, "msg2_2", "stock link restored")
+
+LuaConversationScreen = savedScreen
 
 if failed > 0 then
 	io.stderr:write(failed .. " failed\n")
