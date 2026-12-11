@@ -86,6 +86,7 @@ namespace {
 		Vector<uint64> defenderIds;
 		bool dead = false;
 		bool incapacitated = false;
+			bool inCombat = false;
 	};
 }
 
@@ -1356,6 +1357,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		view.zone = owner->getZone();
 		view.group = owner->getGroup();
 		view.targetId = owner->getTargetID();
+		view.inCombat = owner->isInCombat();
 		view.dead = owner->isDead();
 		view.incapacitated = owner->isIncapacitated();
 
@@ -1415,7 +1417,10 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 				auto zoneServer = companion->getZoneServer();
 
 				if (stance == "assist" && zoneServer != nullptr) {
-					ManagedReference<SceneObject*> ownerTarget = zoneServer->getObject(view.targetId);
+					// Selecting something is not attacking it. The owner's target counts
+					// only while the owner is in combat; otherwise the companion would
+					// charge at whatever the player clicks on to look at.
+					ManagedReference<SceneObject*> ownerTarget = view.inCombat ? zoneServer->getObject(view.targetId) : nullptr;
 
 					if (!validAttackTarget(companion, ownerTarget)) {
 						ownerTarget = nullptr;
@@ -1426,6 +1431,22 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 							if (validAttackTarget(companion, defender)) {
 								ownerTarget = defender;
 								break;
+							}
+						}
+					}
+
+					// Nothing is fighting the owner: defend against what fights the companion.
+					if (ownerTarget == nullptr) {
+						auto ownDefenders = companion->getDefenderList();
+
+						if (ownDefenders != nullptr) {
+							for (int i = 0; i < ownDefenders->size(); ++i) {
+								ManagedReference<SceneObject*> defender = ownDefenders->get(i);
+
+								if (validAttackTarget(companion, defender)) {
+									ownerTarget = defender;
+									break;
+								}
 							}
 						}
 					}
