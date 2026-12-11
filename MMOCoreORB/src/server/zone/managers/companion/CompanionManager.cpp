@@ -322,7 +322,10 @@ bool CompanionManager::placeBeside(CreatureObject* companion, CreatureObject* ow
 	}
 
 	if (cell == nullptr && zone != nullptr)
-		z = CollisionManager::getWorldFloorCollision(x, y, zone, false);
+		// The floor at the owner's height. The form without a height drops a ray
+		// from the sky and returns the top of whatever is there, so a companion
+		// called beside a building was placed on its roof.
+		z = CollisionManager::getWorldFloorCollision(x, y, owner->getWorldPositionZ(), zone, false);
 
 	companion->initializePosition(x, z, y);
 	companion->setDirection(heading);
@@ -1239,7 +1242,8 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 	}
 
 	if (nextCell == nullptr && zone != nullptr)
-		newPosition.setZ(CollisionManager::getWorldFloorCollision(newPosition.getX(), newPosition.getY(), zone, false));
+		// The floor at the companion's own height, not the highest surface above it.
+		newPosition.setZ(CollisionManager::getWorldFloorCollision(newPosition.getX(), newPosition.getY(), companion->getWorldPositionZ(), zone, false));
 	else
 		newPosition.setZ(next.getZ());
 
