@@ -30,6 +30,10 @@ function trainerConvHandler:runScreenHandlers(pConvTemplate, pPlayer, pNpc, sele
 		stringTable = "@jedi_trainer:"
 	end
 
+	if (Companions ~= nil and type(Companions.isCompanionTrainerScreen) == "function" and Companions.isCompanionTrainerScreen(screenID)) then
+		return Companions.onTrainerScreen(pConvTemplate, pPlayer, pNpc, selectedOption, pConvScreen, trainerType, playerID)
+	end
+
 	if (screenID == "intro") then
 		local pConvScreen = screen:cloneScreen()
 		local clonedConversation = LuaConversationScreen(pConvScreen)
@@ -40,8 +44,20 @@ function trainerConvHandler:runScreenHandlers(pConvTemplate, pPlayer, pNpc, sele
 			clonedConversation:setDialogTextStringId(stringTable .. trainerType)
 		end
 
-		clonedConversation:addOption("@skill_teacher:opt1_1", "msg2_1")
-		clonedConversation:addOption("@skill_teacher:opt1_2", "msg2_2")
+		-- With no companion to train, these are the only two options, in this order.
+		local introOptions = {
+			{ text = "@skill_teacher:opt1_1", link = "msg2_1" },
+			{ text = "@skill_teacher:opt1_2", link = "msg2_2" },
+		}
+		if (Companions ~= nil and type(Companions.trainerIntroOptions) == "function" and type(Companions.eligibleCompanions) == "function") then
+			local listed, rows = pcall(Companions.eligibleCompanions, pPlayer, pNpc)
+			if (listed and type(rows) == "table") then
+				introOptions = Companions.trainerIntroOptions(rows)
+			end
+		end
+		for i = 1, #introOptions, 1 do
+			clonedConversation:addOption(introOptions[i].text, introOptions[i].link)
+		end
 
 		return pConvScreen
 	end
