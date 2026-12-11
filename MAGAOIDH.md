@@ -26,6 +26,8 @@ below in the same pull request.
 | Screenplay entries on a player's radial | `PlayerObjectMenuComponent` calls the Lua table `CompanionPlayerMenu`, when one is defined, to add entries to the radial of a player character and to handle radial ids 68 to 77. Stock entries are unchanged. | `objects/player/components/PlayerObjectMenuComponent.cpp` |
 | Dungeon master screenplay | One Lua module an agent calls from the console or from a script: spawn, move, combat, group, tagged objects in shared memory, an event runner that survives reload, and `DungeonMaster:call` with an instruction budget and checked object wrappers. The deployed image must keep the include line in the custom `screenplays.lua`. | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/dungeon_master/` |
 | Lua API reference generator | Walks the C++ bindings and `@lua` IDL classes and writes JSON and Markdown under `bin/doc/lua-api/` (image path `/core3/bin/doc/lua-api/`). The image build runs it and fails if a `Register[]` table or `registerFunction` call cannot be parsed. Generated output is not committed. | `MMOCoreORB/utils/lua_api_reference/` |
+| Server-driven companions | A player calls another character of their own account as a companion. The server puts the real character in the world with no client connection and drives it: follow, stay, join the owner's group, assist or passive, a rotation of special attacks, healing, performances, trade with its owner only, put away when the owner mounts and returned on dismount, death without cloning and revive by the owner. Dismissed and saved when the owner logs out, disconnects or changes planet. Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3). Lua: `getAccountCharacters`, `spawnCompanion`, `dismissCompanion`, `getCompanions`, `getCompanionOwner`, `getCompanionState`, `setCompanionMode`, `setCompanionStance`, `setCompanionRotation`, `setCompanionHeals`, `companionPerform`, `reviveCompanion`. | `managers/companion/`, with small guards in `PlayerObjectImplementation.cpp`, `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`, `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, the zone components and `ServerCore.cpp` |
+| Companion screenplay | Datapad entry for every other character of the account (Call, Dismiss). Radial on the companion for its owner: Follow, Stay, Dismiss; Assist and Passive for combat professions; Dance, Play music, Stop performing for entertainers; Revive when it is down. Rotation and heal list are built from the character's abilities and equipped weapon. Profession trainers offer "Train <name>" for a called companion in the player's group. | `bin/scripts/screenplays/companions/`, `bin/scripts/screenplays/trainers/trainerConvHandler.lua` |
 
 ### Headless client (`core3client`, `MMOCoreORB/src/client`)
 
@@ -42,16 +44,8 @@ and be driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 | Gear, performance, assist | Equips items, reports entertainer performance state, attacks the leader's target. |
 | Vehicles | Calls, mounts and rides a vehicle, and mounts when the leader does. |
 
-The client was built to run companion characters. That use is being replaced by
-server-driven companions (below); the client remains useful for creating characters
-and for automated tests against a server.
-
-## In progress
-
-| Feature | State |
-|---|---|
-| Server-driven companions | A player calls another character of their own account as a companion. The server puts the real character in the world with no client and drives it: follow, group, assist or passive, a rotation from profession and weapon, healing, performances, trade with its owner, put away on mount and returned on dismount, revive by the owner. Being implemented on `server/companion-controller`. |
-| Companion screenplay | Datapad entries for the account's other characters, profession-dependent radial entries, rotation and heal lists built from the character's abilities, and training a companion at a profession trainer. Being implemented on `server/companion-screenplay-v2`. |
+The client was built to run companion characters. Server-driven companions (above)
+replace that use, and these client changes are due to be removed once that is live.
 
 ## Not in this repository
 
