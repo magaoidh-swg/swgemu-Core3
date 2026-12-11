@@ -276,6 +276,20 @@ void CompanionManager::revivePartial(CreatureObject* creature) {
 		creature->setPosture(CreaturePosture::UPRIGHT, true, true);
 }
 
+// A character saved sitting, kneeling, prone or lying down cannot move, attack or
+// heal. Nobody is at the keyboard to stand it up, so the controller does.
+void CompanionManager::standUp(CreatureObject* companion) {
+	if (companion == nullptr || companion->isDead() || companion->isIncapacitated())
+		return;
+
+	int posture = companion->getPosture();
+
+	if (posture == CreaturePosture::SITTING || posture == CreaturePosture::LYINGDOWN || posture == CreaturePosture::CROUCHED || posture == CreaturePosture::PRONE)
+		companion->setPosture(CreaturePosture::UPRIGHT, true, true);
+	else if (posture == CreaturePosture::KNOCKEDDOWN && companion->isNextActionPast())
+		runCommand(companion, "stand", 0, "");
+}
+
 bool CompanionManager::placeBeside(CreatureObject* companion, CreatureObject* owner) {
 	if (companion == nullptr || owner == nullptr || !companion->isLockedByCurrentThread())
 		return false;
@@ -680,6 +694,7 @@ void CompanionManager::restoreStowedCompanions(CreatureObject* owner) {
 				continue;
 
 			ghost->markServerControlledOnline();
+			standUp(companion);
 
 			Locker guard(&mutex);
 			auto record = findRecord(companion->getObjectID());
@@ -817,6 +832,7 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 			return "could not place companion";
 
 		ghost->markServerControlledOnline();
+		standUp(companion);
 	}
 
 	bool accepted = false;
@@ -1384,6 +1400,8 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 			if (companion->isDead() || companion->isIncapacitated()) {
 				moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
 			} else {
+				standUp(companion);
+
 				uint64 attackTargetId = 0;
 				float attackDistance = 0.f;
 				Vector3 attackLocal;
