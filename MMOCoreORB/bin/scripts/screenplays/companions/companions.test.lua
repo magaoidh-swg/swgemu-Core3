@@ -373,7 +373,11 @@ eq(Companions.trainRefusal({
 eq(Companions.trainRefusal({
 	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = {},
 	xpHave = 10, xpNeed = 100, xpType = "combat_rangedspecialize_pistol", pointsOk = true,
-}), "Tolo has 10 combat_rangedspecialize_pistol experience and needs 100.", "not enough experience")
+}), "Tolo has 10 combat_rangedspecialize_pistol experience and needs 100 to learn Pistol.", "not enough experience")
+eq(Companions.trainRefusal({
+	name = "Tolo", skillLabel = "Pistols II", hasSkill = false, missing = {},
+	xpHave = 10, xpNeed = 5000, xpType = "combat_rangedspecialize_pistol", xpLabel = "Pistol", pointsOk = true,
+}), "Tolo has 10 Pistol experience and needs 5000 to learn Pistols II.", "experience named as the client names it")
 eq(Companions.trainRefusal({
 	name = "Tolo", skillLabel = "Pistol", hasSkill = false, missing = {},
 	xpHave = 100, xpNeed = 100, pointsOk = false, pointsNeed = 4,
