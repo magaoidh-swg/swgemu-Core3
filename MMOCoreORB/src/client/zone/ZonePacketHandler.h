@@ -34,6 +34,7 @@ public:
 	void handleCommandQueueRemove(Message* pack);
 	void handleCombatAction(Message* pack);
 	void handleWeaponRanges(Message* pack);
+	void handleConversation(uint32 type, Message* pack);
 	void handleDataTransform(uint64 objectID, Message* pack, bool withParent);
 	void handleDeltasMessage(Message* pack);
 	void handleUpdateTransformMessage(Message* pack, bool withParent);

@@ -526,9 +526,64 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 	case 0x140: // WeaponRanges
 		handleWeaponRanges(pack);
 		break;
+	case 0xDD: // StartNpcConversation
+	case 0xDE: // StopNpcConversation
+	case 0xDF: // NpcConversationMessage
+	case 0xE0: // StringList (conversation options)
+		handleConversation(header2, pack);
+		break;
 	default:
 		break;
 	}
+}
+
+/**
+ * NPC conversations, reported as events so a test drive can follow one:
+ * conversationStarted / conversationEnded with the NPC, conversationMessage
+ * with the NPC's line (text, or stf and parameters), conversationOptions with
+ * the choices in order. A choice is made with the npcconversationselect
+ * command and the option's index.
+ */
+void ZonePacketHandler::handleConversation(uint32 type, Message* pack) {
+	JSONSerializationType ev;
+
+	if (type == 0xDD || type == 0xDE) {
+		ev["npcId"] = pack->parseLong();
+		core->emitEvent(type == 0xDD ? "conversationStarted" : "conversationEnded", ev);
+		return;
+	}
+
+	if (type == 0xDF) {
+		// Either a plain unicode line, or a prose package whose first 16-bit
+		// unit after the size is a zero padding flag.
+		int start = pack->getOffset();
+		pack->parseInt();
+		uint16 first = pack->parseShort();
+		pack->setOffset(start);
+
+		if (first == 0) {
+			parseProsePackage(pack, ev);
+		} else {
+			UnicodeString text;
+			pack->parseUnicode(text);
+			ev["text"] = text.toString().toCharArray();
+		}
+
+		core->emitEvent("conversationMessage", ev);
+		return;
+	}
+
+	uint8 count = pack->parseByte();
+	auto options = JSONSerializationType::array();
+
+	for (int i = 0; i < count; ++i) {
+		UnicodeString option;
+		pack->parseUnicode(option);
+		options.push_back(option.toString().toCharArray());
+	}
+
+	ev["options"] = options;
+	core->emitEvent("conversationOptions", ev);
 }
 
 void ZonePacketHandler::handleSpatialChat(Message* pack) {
