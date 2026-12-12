@@ -43,16 +43,6 @@ Companions:onLogin("someone")
 eq(#configured, 0, "login does not configure a companion")
 setCompanionRotation, setCompanionHeals, setCompanionStance, setCompanionMode = nil, nil, nil, nil
 
-local function skills(set)
-	return function(name) return set[name] == true end
-end
-
-eq(Companions.chooseProfile(skills({})), "idle", "no profession is idle")
-eq(Companions.chooseProfile(skills({ social_dancer_novice = true })), "entertainer", "dancer")
-eq(Companions.chooseProfile(skills({ science_doctor_novice = true })), "doctor", "doctor")
-eq(Companions.chooseProfile(skills({ combat_brawler_novice = true, science_doctor_novice = true })), "combat", "combat wins")
-eq(Companions.chooseProfile(skills({ force_discipline_healing_novice = true })), "combat", "force healing novice is a combat profile")
-
 local function grant(set)
 	return function(name) return set[name] == true end
 end
@@ -61,10 +51,39 @@ local function all()
 	return true
 end
 
+local none = grant({})
+local PISTOL = "object/weapon/ranged/pistol/pistol_cdef.iff"
+local KATANA = "object/weapon/melee/sword/sword_01.iff"
+local SLITHERHORN = "object/tangible/instrument/slitherhorn.iff"
+
+-- The profile follows the item in hand, not the skill boxes.
+eq(Companions.chooseProfile(PISTOL, none), "combat", "a held pistol is combat")
+eq(Companions.chooseProfile(KATANA, grant({ healdamage = true })), "combat", "a held weapon wins over heals")
+eq(Companions.chooseProfile(SLITHERHORN, all), "entertainer", "a held instrument is entertainer")
+eq(Companions.chooseProfile("object/tangible/survey_tool/survey_tool_mineral.iff", none), "idle", "a held tool is not a weapon")
+eq(Companions.chooseProfile("", none), "idle", "empty hands and nothing to do is idle")
+eq(Companions.chooseProfile("", grant({ unarmedhit1 = true, ["startDance+basic"] = true })), "combat", "bare-handed Teras Kasi fights")
+eq(Companions.chooseProfile("", grant({ forcelightningsingle1 = true })), "combat", "a Jedi with no saber fights with the Force")
+eq(Companions.chooseProfile("", grant({ ["startDance+basic"] = true, healdamage = true })), "entertainer", "empty-handed dancer")
+eq(Companions.chooseProfile("", grant({ healdamage = true })), "support", "empty-handed medic is support")
+eq(Companions.chooseProfile(nil, nil), "idle", "nothing known is idle")
+
+-- Every listed command is a real command name and appears once per line.
+for key, list in pairs(Companions.ROTATIONS) do
+	local once = {}
+	for _, name in ipairs(list) do
+		truthy(once[name] == nil, key .. " lists " .. name .. " once")
+		once[name] = true
+	end
+end
+for _, key in ipairs({ "saber1", "saber2", "saberpole", "unarmed", "onehand", "twohand", "polearm", "pistol", "carbine", "rifle", "heavy_acid", "heavy_lightning", "heavy_flame" }) do
+	truthy(#Companions.ROTATIONS[key] > 0, key .. " has specials")
+end
+
 local saber = Companions.buildRotation("saber1", all)
 eq(#saber, 6, "saber rotation is six")
-eq(saber[1].name, "saber1hflurry2", "strongest saber special first")
-eq(saber[6].name, "saber1hhit1", "saber rotation ends with the basic")
+eq(saber[1].name, "saber1hhit2", "best saber special by damage per time first")
+eq(saber[6].name, "forcelightningsingle2", "a Jedi keeps the last slot for a Force attack")
 local seen = {}
 for _, step in ipairs(saber) do
 	truthy(seen[step.name] == nil, "saber command once " .. step.name)
@@ -72,7 +91,29 @@ for _, step in ipairs(saber) do
 end
 local partial = Companions.buildRotation("saber1", grant({ saber1hhit3 = true, saber1hhit1 = true }))
 eq(#partial, 2, "only granted saber commands")
-eq(partial[1].name, "saber1hhit3", "granted special before basic")
+eq(partial[1].name, "saber1hhit3", "granted commands in priority order")
+
+-- Low tiers count: a novice gets its novice specials, not an empty list.
+local novice = Companions.buildRotation("onehand", grant({ melee1hhit1 = true, melee1hlunge1 = true, melee1hbodyhit1 = true }))
+eq(#novice, 3, "novice fencer uses all three novice specials")
+eq(novice[1].name, "melee1hhit1", "novice best first")
+
+-- Marksman shots work with any ranged weapon.
+local marksman = Companions.buildRotation("rifle", grant({ overchargeshot1 = true, pointblanksingle1 = true }))
+eq(marksman[1].name, "overchargeshot1", "marksman shot on a rifle")
+eq(#marksman, 2, "marksman rifle rotation")
+eq(#Companions.buildRotation("rifle", grant({ snipershot = true })), 0, "snipershot is not used")
+
+-- A Jedi with no saber specials fills the list with Force attacks.
+local forceOnly = Companions.buildRotation("unarmed", grant({ forcelightningsingle1 = true, mindblast1 = true }))
+eq(#forceOnly, 2, "force attacks fill an empty rotation")
+eq(forceOnly[1].name, "forcelightningsingle1", "best force attack first")
+
+-- Heavy weapons without specials leave the plain attack to the controller.
+local rocket = Companions.buildRotation("heavy_rocket", grant({ attack = true }))
+eq(#rocket, 1, "rocket launcher falls back to the plain attack")
+eq(rocket[1].name, "attack", "rocket launcher attack")
+eq(#Companions.buildRotation("heavy_rocket", none), 0, "nothing known is an empty rotation")
 eq(Companions.weaponClass(0x100, ""), "pistol", "pistol bit")
 eq(Companions.weaponClass(0x2, "object/weapon/ranged/heavy/heavy_acid_beam.iff"), "heavy_acid", "acid beam path")
 eq(Companions.fightingRange("rifle", nil), 50, "rifle fallback")
@@ -106,7 +147,7 @@ reviveCompanion = function() end
 eq(labels(Companions.playerMenu("combat", { dance = "basic", music = "starwars1" }, false)), "Follow|Stay|Dismiss|Assist|Passive", "combat radial")
 eq(labels(Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false)), "Follow|Stay|Dismiss|Dance|Play music|Stop performing", "entertainer radial")
 eq(labels(Companions.playerMenu("entertainer", { dance = "basic" }, false)), "Follow|Stay|Dismiss|Dance|Stop performing", "dance without music")
-eq(labels(Companions.playerMenu("doctor", {}, false)), "Follow|Stay|Dismiss", "doctor radial")
+eq(labels(Companions.playerMenu("support", {}, false)), "Follow|Stay|Dismiss", "support radial")
 eq(labels(Companions.playerMenu("idle", {}, false)), "Follow|Stay|Dismiss", "idle radial")
 eq(labels(Companions.playerMenu("combat", {}, true)), "Revive|Dismiss", "dead radial is revive and dismiss")
 eq(Companions.playerMenu("combat", {}, true)[1].action, "revive", "revive action")
@@ -155,7 +196,7 @@ function CreatureObject(p)
 		hasSkill = function(_, name) return name == "combat_brawler_novice" end,
 		getPlayerObject = function() return "ghost" end,
 		getWeaponType = function() return 0x100 end,
-		getSlottedObject = function() return nil end,
+		getSlottedObject = function(_, slot) return slot == "hold_r" and "pistol" or nil end,
 		sendSystemMessage = function() end,
 		isGroupedWith = function(_, other) return other == "player" or other == "owner" end,
 		getSkillMod = function() return 0 end,
@@ -168,6 +209,14 @@ function PlayerObject()
 		hasAbility = function(_, name)
 			return name == "fastblast" or name == "bodyshot1" or name == "healdamage" or name == "healhealthself2"
 		end,
+	}
+end
+
+-- Tolo holds a pistol in the right hand.
+function SceneObject(p)
+	return {
+		getObjectID = function() return p == "comp" and 11 or nil end,
+		getTemplateObjectPath = function() return p == "pistol" and PISTOL or "" end,
 	}
 end
 
@@ -215,8 +264,8 @@ said = {}
 local called = Companions:callByName("owner", "Tolo")
 eq(called.ok, true, "spawn succeeds")
 eq(said[#said], "Tolo is here.", "spawn tells the player")
-eq(handed.commands[1], "fastblast", "rotation handed off strongest first")
-eq(handed.commands[2], "bodyshot1", "rotation ends with the basic attack")
+eq(handed.commands[1], "bodyshot1", "rotation handed off best damage per time first")
+eq(handed.commands[2], "fastblast", "second granted special follows")
 eq(handed.range, 15, "pistol range handed off")
 eq(handed.heals[1], "healdamage", "stimpack heal before the force heal")
 eq(handed.heals[2], "healhealthself2", "force heal is on the list")
@@ -224,12 +273,20 @@ eq(handed.threshold, 70, "heal threshold constant")
 eq(handed.stance, "assist", "combat spawn starts on assist")
 eq(handed.mode, nil, "spawn does not set a movement mode")
 
+handed = {}
+Companions:runMenuAction("owner", "comp", { action = "assist" })
+eq(handed.commands[1], "bodyshot1", "an order re-reads the rotation from the weapon in hand")
+eq(handed.stance, "assist", "the order itself still sets the stance")
+handed = {}
+Companions:runMenuAction("owner", "comp", { action = "dismiss" })
+eq(handed.commands, nil, "dismiss does not re-read the rotation")
+
 local doctorPlan = Companions.configurationFor("spawn", {
-	profile = "doctor",
+	profile = "support",
 	heals = {},
 	options = { range = 3, rotation = {} },
 })
-eq(doctorPlan.stance, "passive", "a doctor starts passive")
+eq(doctorPlan.stance, "passive", "a support companion starts passive")
 local trainedPlan = Companions.configurationFor("train", {
 	profile = "combat",
 	heals = { "healdamage" },
