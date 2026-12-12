@@ -689,6 +689,12 @@ def extract_signature(body: str, is_method: bool):
             sig = _signature_for(reads, guess, is_method)
             indexes = {abs(i) for i in negative}
             complete = indexes == set(range(1, guess + 1)) and not sig["uncertain"]
+            # Arguments read by position through other calls (creatureArgument(L, 1),
+            # lua_istable(L, 2)) are not lua_to* reads; with those, the negative
+            # indexes are scratch space, not the argument count.
+            positional = re.search(r"\(\s*L\s*,\s*[1-9]\d*\s*[,)]", body)
+            if positional:
+                complete = False
             if complete:
                 sig["uncertain"] = False
                 notes.append(
@@ -1384,8 +1390,27 @@ def finish_idl_class(idl, overrides):
     }
 
 
+# A binding whose whole body is "return Other::fn(L);" hands the Lua state to
+# another function (DirectorManager::spawnCompanion -> CompanionManager::
+# luaSpawnCompanion). Its arguments are that function's.
+FORWARD_RE = re.compile(r"^\s*\{?\s*return\s+(\w+)::(\w+)\s*\(\s*L\s*\)\s*;\s*\}?\s*$", re.S)
+
+
+def follow_forward(defs, bodies):
+    if len(defs) != 1:
+        return defs, None
+    match = FORWARD_RE.match(defs[0]["body"])
+    if not match:
+        return defs, None
+    target = bodies.get((match.group(1), match.group(2)), [])
+    if len(target) != 1:
+        return defs, None
+    return target, "%s::%s" % (match.group(1), match.group(2))
+
+
 def finish_global(func, bodies, overrides):
     defs = bodies.get((func["cpp_class"], func["cpp_method"]), [])
+    defs, forwarded_to = follow_forward(defs, bodies)
     record = {
         "lua_name": func["lua_name"],
         "cpp_function": "%s::%s" % (func["cpp_class"], func["cpp_method"]),
@@ -1418,6 +1443,9 @@ def finish_global(func, bodies, overrides):
         signature = dict(signature)
         signature["arguments_uncertain"] = True
         signature["notes"] = list(signature["notes"]) + ["More than one C++ definition was found."]
+    if forwarded_to:
+        signature = dict(signature)
+        signature["notes"] = list(signature["notes"]) + ["Read from %s, which this binding forwards the Lua state to." % forwarded_to]
     record.update(
         {
             "file": primary["file"],
