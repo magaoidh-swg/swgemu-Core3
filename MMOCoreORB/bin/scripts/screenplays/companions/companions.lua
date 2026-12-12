@@ -10,7 +10,12 @@
 
 Companions = {}
 
-Companions.TEMPLATE = "object/intangible/data_item/data_item.iff"
+-- The datapad entry: the client shows the pet control icon; the server keeps the
+-- data item type and adds an examine window (object/intangible/pet/companion_entry.lua).
+Companions.TEMPLATE = "object/intangible/pet/companion_entry.iff"
+-- Entries made before 2026-12-12 used a plain data item (a scroll). They are
+-- replaced when found.
+Companions.LEGACY_TEMPLATE = "object/intangible/data_item/data_item.iff"
 Companions.FOLLOW_DISTANCE = 2
 Companions.MIN_INTERVAL_MS = 1000
 Companions.MAX_ROTATION = 6
@@ -1003,9 +1008,21 @@ function Companions:ownsDevice(pPlayer, pItem)
 	local ok, owned = pcall(function()
 		local item = SceneObject(pItem)
 		if item.isASubChildOf == nil or not item:isASubChildOf(pPlayer) then return false end
-		return item:getTemplateObjectPath() == self.TEMPLATE
+		local path = item:getTemplateObjectPath()
+		return path == self.TEMPLATE or path == self.LEGACY_TEMPLATE
 	end)
 	return ok and owned == true
+end
+
+function Companions:isLegacyDevice(pItem)
+	if pItem == nil or type(SceneObject) ~= "function" then return false end
+	local ok, path = pcall(function() return SceneObject(pItem):getTemplateObjectPath() end)
+	return ok and path == self.LEGACY_TEMPLATE
+end
+
+function Companions:destroyDevice(pItem)
+	pcall(function() SceneObject(pItem):destroyObjectFromWorld(true) end)
+	pcall(function() SceneObject(pItem):destroyObjectFromDatabase() end)
 end
 
 function Companions:stripDatapad(pPlayer)
@@ -1060,8 +1077,16 @@ function Companions:ensureDevice(pPlayer, pDatapad, name)
 					existing = pItem
 					break
 				end
+				-- An old scroll entry for this companion: replaced below.
+				if pathOk and path == self.LEGACY_TEMPLATE and self:deviceName(pItem) == name and self:ownsDevice(pPlayer, pItem) then
+					self:destroyDevice(pItem)
+				end
 			end
 		end
+	end
+	if existing ~= nil and self:isLegacyDevice(existing) then
+		if self:ownsDevice(pPlayer, existing) then self:destroyDevice(existing) end
+		existing = nil
 	end
 	if existing == nil or not self:ownsDevice(pPlayer, existing) then
 		if type(giveItem) ~= "function" then return end
