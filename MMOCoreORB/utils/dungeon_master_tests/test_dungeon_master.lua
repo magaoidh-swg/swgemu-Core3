@@ -502,6 +502,18 @@ local followed = decode(DungeonMaster:follow({ref = "beast", target = "player=He
 check(followed.ok == true and followed.movement == 3, "follow sets FOLLOWING")
 check(follows[#follows].target == hero, "follow target")
 
+-- A height left out (or "auto") outdoors is the ground there.
+function getWorldFloor(x, y, zone)
+	return 42
+end
+local grounded = decode(DungeonMaster:spawn({kind = "mobile", zone = "corellia", template = "rancor", x = 10, y = 20, tag = "grounded"}))
+check(grounded.ok == true and grounded.z == 42, "spawn without a height uses the ground")
+local autoZ = decode(DungeonMaster:spawn("mobile", "corellia", "rancor", "11", "auto", "21", "0", "0", "grounded2"))
+check(autoZ.ok == true and autoZ.z == 42, "spawn with height auto uses the ground")
+local indoorNoZ = decode(DungeonMaster:spawn({kind = "mobile", zone = "corellia", template = "rancor", x = 1, y = 2, parent = 99, tag = "indoor"}))
+check(indoorNoZ.ok == false and indoorNoZ.error == "bad_argument", "inside a cell a height is required")
+getWorldFloor = nil
+
 local patrol = decode(DungeonMaster:patrol({ref = "beast", points = {{x = 1, z = 2, y = 3}, {x = 4, z = 5, y = 6}}}))
 check(patrol.ok == true and patrol.points == 2 and patrol.movement == 4, "patrol")
 check(#world[tonumber(spawnResult.id)].patrol == 2, "patrol points stored")
@@ -509,7 +521,7 @@ local badPatrol = decode(DungeonMaster:patrol("beast", ""))
 check(badPatrol.error == "bad_argument", "patrol without points")
 
 local attacked = decode(DungeonMaster:attack({ref = "beast", target = "player=Hero"}))
-check(attacked.ok == true and attacked.method == "setDefender", "ai attack uses setDefender")
+check(attacked.ok == true and attacked.method == "engageCombat", "ai attack starts combat with engageCombat")
 check(defenders[#defenders].target == hero, "defender is the player")
 
 local playerAttack = decode(DungeonMaster:attack({player = "Hero", target = "beast"}))
