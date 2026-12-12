@@ -22,7 +22,7 @@ MMOCoreORB/utils/local_test_server/run.sh --stop     # stop the database contain
 
 - **Startup:** the first start imports `sql/swgemu.sql` and names the galaxy `Test` at
   `127.0.0.1:44463`.
-- **Console:** type `shutdown 0` to save and stop.
+- **Console:** type `shutdown 0` to save and stop. Startup takes about 7 minutes and shutdown a few more (measured 2026-12-12). Let it finish, or the test world is not saved. `core3` uses about 1.9 GB with the default zones.
 - **Zones:** only `tutorial` and `tatooine` load by default, so the server fits in WSL's
   memory. Set `SWG_TEST_ZONES="tutorial tatooine naboo"` for more.
 - **Changes:** scripts and the binary are linked from the checkout, so rebuilding or
