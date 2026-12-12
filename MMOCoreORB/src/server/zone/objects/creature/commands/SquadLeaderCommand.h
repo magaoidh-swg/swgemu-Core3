@@ -44,18 +44,20 @@ public:
 			return false;
 		}
 
-		if (group->getLeader() == nullptr) {
+		ManagedReference<CreatureObject*> leader = group->getLeader();
+
+		if (leader == nullptr) {
 			player->sendSystemMessage("@error_message:not_group_leader");
 			return false;
 		}
 
-		if (group->getLeader() != player) {
+		if (leader != player) {
 			// A called companion leads for its owner: its squad commands work
 			// when the owner leads the group it is in.
 			PlayerObject* ghost = player->getPlayerObject();
 
 			if (ghost != nullptr && ghost->isServerControlled()
-					&& CompanionManager::instance()->getOwnerOid(player->getObjectID()) == group->getLeader()->getObjectID())
+					&& CompanionManager::instance()->getOwnerOid(player->getObjectID()) == leader->getObjectID())
 				return true;
 
 			player->sendSystemMessage("@error_message:not_group_leader");

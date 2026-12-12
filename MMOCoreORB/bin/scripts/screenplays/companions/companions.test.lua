@@ -672,11 +672,14 @@ getCompanionEquippable = function() return {} end
 companionEquip = function() return true end
 local full = Companions.playerMenu("combat", {}, false, { canBuffOwner = true })
 eq(labels(full), "Follow|Stay|Dismiss|Assist|Passive|Buff me|Open inventory|Equip...", "combat doctor radial")
-eq(full[1].id, 69, "ids start at 69")
-eq(full[#full].id, 76, "ids follow in order")
+eq(full[1].id, 69, "follow is 69")
+eq(full[#full].id, 77, "equip is 77")
+eq(full[3].id, 71, "dismiss is 71 alive")
+eq(Companions.playerMenu("combat", {}, true)[2].id, 71, "dismiss is 71 dead too")
 local busy = Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false, { canBuffOwner = true })
-eq(#busy, 9, "at most nine entries")
-eq(busy[9].id, 77, "last id is 77")
+eq(#busy, 9, "entertainer doctor has nine entries")
+eq(busy[4].id, 72, "dance shares 72 with assist")
+eq(busy[9].id, 77, "equip is 77")
 eq(labels(Companions.playerMenu("combat", {}, false, {})), "Follow|Stay|Dismiss|Assist|Passive|Open inventory|Equip...", "no Buff me without owner buffs")
 
 said = {}

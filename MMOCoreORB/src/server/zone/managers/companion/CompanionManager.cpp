@@ -1638,9 +1638,6 @@ bool CompanionManager::runActions(CreatureObject* companion, CreatureObject* own
 	bool performing = companion->getActiveSession(SessionFacadeType::ENTERTAINING) != nullptr;
 	bool low = inCombat && healthBelow(companion, 40);
 
-	if (record->ownerBuffRequested && record->ownerBuffUntil.isPast())
-		record->ownerBuffRequested = false;
-
 	// The owner or a group member who is dead, or down (dead or incapacitated).
 	auto findFallen = [&](bool deadOnly, float minDistance) -> uint64 {
 		Vector<uint64> candidates;
@@ -1712,7 +1709,7 @@ bool CompanionManager::runActions(CreatureObject* companion, CreatureObject* own
 			if (inCombat || performing)
 				continue;
 		} else if (when == "ownerbuff") {
-			if (!record->ownerBuffRequested || inCombat || owner->isInCombat())
+			if (record->ownerBuffUntil.isPast() || inCombat || owner->isInCombat())
 				continue;
 		} else if (when == "performing") {
 			if (!performing || inCombat)
@@ -2608,6 +2605,20 @@ int CompanionManager::luaSetCompanionActions(lua_State* L) {
 		return 1;
 	}
 
+	// A refresh (training, a new weapon) keeps the waits of the actions it had.
+	for (int i = 0; i < actions.size(); ++i) {
+		auto fresh = actions.get(i);
+
+		for (int j = 0; j < record->actions.size(); ++j) {
+			auto old = record->actions.get(j);
+
+			if (old != nullptr && old->command == fresh->command && old->args == fresh->args && old->when == fresh->when) {
+				fresh->nextTry = old->nextTry;
+				break;
+			}
+		}
+	}
+
 	record->actions = actions;
 	lua_pushboolean(L, true);
 
@@ -2635,7 +2646,6 @@ int CompanionManager::luaCompanionBuffOwner(lua_State* L) {
 	if (record != nullptr) {
 		record->ownerBuffUntil.updateToCurrentTime();
 		record->ownerBuffUntil.addMiliTime(90000);
-		record->ownerBuffRequested = true;
 
 		for (int i = 0; i < record->actions.size(); ++i) {
 			auto action = record->actions.get(i);
@@ -2666,10 +2676,12 @@ namespace {
 		if (item->isWeaponObject())
 			return "transferitemweapon";
 
-		if (item->isArmorObject())
+		// transferitemarmor takes any wearable and swaps out what is worn;
+		// transferitemmisc refuses an occupied slot.
+		if (item->isArmorObject() || item->isWearableObject())
 			return "transferitemarmor";
 
-		if (item->isWearableObject() || item->isWearableContainerObject())
+		if (item->isWearableContainerObject())
 			return "transferitemmisc";
 
 		return "";

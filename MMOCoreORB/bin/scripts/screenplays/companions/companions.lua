@@ -391,9 +391,9 @@ Companions.ACTIONS = {
 	-- Teras Kasi, Jedi
 	{ command = "forceofwill", when = "incap", target = "self", interval = 10 },
 	{ command = "regainconsciousness", when = "incap", target = "self", interval = 10 },
-	-- Jedi Defender, Smuggler
+	-- Jedi Defender. (Smuggler feigndeath is left out: the next hit leaves the
+	-- character incapacitated with no recovery, and nobody can stand it up.)
 	{ command = "avoidincapacitation", when = "low", target = "self", interval = 30 },
-	{ command = "feigndeath", when = "low", target = "self", interval = 60 },
 	-- Brawler
 	{ command = "intimidate2", when = "opener", target = "enemy", interval = 20 },
 	{ command = "intimidate1", when = "opener", target = "enemy", interval = 20 },
@@ -711,20 +711,21 @@ function Companions.datapadEntries()
 	}
 end
 
--- Radial children use the client's ten server-menu ids: 68 is the root and
--- 69 to 77 are numbered in order, so at most nine entries. The same inputs
--- always give the same ids, which is how a selection finds its entry again.
-Companions.MENU_FIRST = 69
-Companions.MENU_MAX = 9
+-- Radial children use the client's server-menu ids 69 to 77 under root 68.
+-- Each action keeps its id in every state, so a selection made just before
+-- the companion died or changed weapon cannot land on a different action.
+-- Combat and entertainer entries never show together and share 72 to 74.
+Companions.MENU_IDS = {
+	follow = 69, revive = 69, stay = 70, dismiss = 71,
+	assist = 72, dance = 72, passive = 73, music = 73, stop = 74,
+	buffowner = 75, inventory = 76, equip = 77,
+}
 
 function Companions.numberMenu(rows)
-	local numbered = {}
-	for i, row in ipairs(rows) do
-		if i > Companions.MENU_MAX then break end
-		row.id = Companions.MENU_FIRST + i - 1
-		table.insert(numbered, row)
+	for _, row in ipairs(rows) do
+		row.id = Companions.MENU_IDS[row.action]
 	end
-	return numbered
+	return rows
 end
 
 -- extras: { canBuffOwner = true } when the companion has owner buffs.

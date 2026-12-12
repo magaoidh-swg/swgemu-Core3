@@ -51,9 +51,9 @@ public:
 	// Ticks until a refused pet call is tried again (the first call is on spawn).
 	int petCallWait = 300;
 	Vector<Reference<CompanionAction*> > actions;
-	// "Buff me" from the owner: ownerbuff actions run until this time.
-	Time ownerBuffUntil;
-	bool ownerBuffRequested = false;
+	// "Buff me" from the owner: ownerbuff actions run until this time. Starts at
+	// the epoch, so nothing runs before the owner asks.
+	Time ownerBuffUntil{(uint32)0};
 	// What the last attempt to attack came to: a QueueCommand result, or one of
 	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
 	int lastAttackResult = -1;
