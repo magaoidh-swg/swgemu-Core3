@@ -29,7 +29,7 @@ runLuaFunction DungeonMaster:move:beast:30:4:40:0
 runLuaFunction DungeonMaster:kill:beast
 runLuaFunction DungeonMaster:list
 runLuaFunction DungeonMaster:sweep:pit
-runLuaFunction DungeonMaster:eventStart:wave:beast:0|say|beast|ready;15|despawn|beast|
+runLuaFunction DungeonMaster:eventStart:wave:beast:0|say|beast|ready;15000|despawn|beast|
 runLuaFunction DungeonMaster:eventStop:wave
 runLuaFunction DungeonMaster:call:MyModule:run
 ```
@@ -67,7 +67,7 @@ Native calls pass a table: `DungeonMaster:spawn({zone = "corellia", template = "
 | `weather` | zone, weather |
 | `list` | event name, optional |
 | `sweep` | event name, destructive |
-| `eventStart` | id, anchor ref, steps `delay\|action\|ref\|text;...` |
+| `eventStart` | id, anchor ref, steps `delay\|action\|ref\|text;...`. Each delay is in milliseconds after the previous step (`createEvent`) |
 | `eventStop` | id |
 | `undo` | none |
 | `setBudget` | spawn limit, item limit (only raises the stored limit) |
