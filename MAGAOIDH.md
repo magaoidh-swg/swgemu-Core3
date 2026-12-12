@@ -117,6 +117,10 @@ another player's group, or take them out, with no invite window.
 
 ### Tooling
 
+**Local test server** (`MMOCoreORB/utils/local_test_server/`). `run.sh` runs the `core3`
+built in this checkout against its own MariaDB container in WSL, with two zones and
+throwaway data under `~/swg-test`, so changes can be tried without the live galaxy.
+
 **Lua API reference generator** (`MMOCoreORB/utils/lua_api_reference/`). Walks the C++
 bindings and `@lua` IDL classes and writes JSON and Markdown to `bin/doc/lua-api/`
 (`/core3/bin/doc/lua-api/` in the image). The image build runs it with `--check` and
