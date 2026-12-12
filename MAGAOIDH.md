@@ -89,6 +89,22 @@ that calls it lives in `magaoidh-swg/openclaw-swg`.
 
 Used to issue gear with exact stats.
 
+**Tells to the agent** (`server/chat/AgentChat.*`, `ChatManagerImplementation.cpp`,
+`NameManager.cpp`, `web/RESTServer.cpp`).
+- **Config:** `Core3.AgentChat` with `Name` (empty: off), `MinAdminLevel` (default 1) and
+  `ConnectedSeconds` (default 60).
+- **Tells:** staff `/tell <Name>` to reach the agent. The name is not a character; a
+  real character with that name still gets its tells.
+  - Staff get "sent", or "offline" when the agent has not polled within `ConnectedSeconds`.
+  - Everyone else gets "no person by that name".
+- **Name reserved:** new characters cannot take it.
+- **REST API** (needs `ENABLE_REST_SERVER`):
+  - `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>` is a long poll, at most 25 s and two
+    waiting requests. It drops messages up to `after` and keeps at most 200.
+  - `POST /v1/chat/agent/reply/ {to, body}` sends up to 4000 characters as tells of at
+    most 240 from that name. It answers `delivered: false` when the character is offline.
+- **The agent's side** is the `swg-chat` channel in `magaoidh-swg/openclaw-swg`.
+
 **Group join without an invite** (`managers/director/DirectorManager.cpp`). Lua
 `forceGroupJoin(pLeader, pMember)` and `forceGroupLeave(pMember)` put a player in
 another player's group, or take them out, with no invite window.
