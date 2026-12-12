@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <vector>
 
 namespace server {
 namespace zone {
@@ -85,7 +86,7 @@ public:
 	// REST: drops messages up to and including `after`, then waits up to
 	// waitSeconds for one after it. False when too many requests are already
 	// waiting.
-	bool readInbox(uint64 after, int waitSeconds, Vector<AgentChatMessage>& out, uint64& lastId);
+	bool readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMessage>& out, uint64& lastId);
 
 	// REST: sends body as tells from the agent's name to the online character
 	// `to`, split on whitespace. Returns the number of tells or a REPLY_ value.

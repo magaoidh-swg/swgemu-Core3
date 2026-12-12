@@ -93,7 +93,7 @@ AgentChat::TellResult AgentChat::receiveTell(CreatureObject* sender, const Unico
 	return QUEUED;
 }
 
-bool AgentChat::readInbox(uint64 after, int waitSeconds, Vector<AgentChatMessage>& out, uint64& lastId) {
+bool AgentChat::readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMessage>& out, uint64& lastId) {
 	if (waitSeconds < 0)
 		waitSeconds = 0;
 
@@ -124,7 +124,7 @@ bool AgentChat::readInbox(uint64 after, int waitSeconds, Vector<AgentChatMessage
 
 	for (const auto& message : queue) {
 		if (message.id > after)
-			out.add(message);
+			out.push_back(message);
 	}
 
 	lastId = nextId - 1;

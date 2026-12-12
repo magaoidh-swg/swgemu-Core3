@@ -166,7 +166,7 @@ void RESTServer::registerEndpoints() {
 		uint64 after = apiRequest.getQueryFieldUnsignedLong("after", false, 0);
 		int wait = (int)apiRequest.getQueryFieldUnsignedLong("wait", false, 0);
 
-		Vector<AgentChatMessage> messages;
+		std::vector<AgentChatMessage> messages;
 		uint64 lastId = 0;
 
 		if (!agentChat->readInbox(after, wait, messages, lastId)) {
