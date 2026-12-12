@@ -442,6 +442,53 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		return;
 	}
 
+	// Choose a radial menu entry on one of our own objects ("item": an id or a
+	// name substring, as for equip) or on something in the world ("target").
+	// "entry" is the server's radial id, e.g. 44 for Call on a companion's
+	// datapad entry.
+	if (cmd == "radial") {
+		if (world == nullptr || zone == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		int radial = json.value("entry", -1);
+
+		if (radial < 0 || radial > 255) {
+			reply(core, requestId, cmd, false, "entry must be a radial id from 0 to 255");
+			return;
+		}
+
+		uint64 objectId = 0;
+		String error;
+		String item = jsonString(json, "item");
+
+		if (!item.isEmpty()) {
+			if (!world->resolveItem(item, objectId, error)) {
+				reply(core, requestId, cmd, false, error);
+				return;
+			}
+		} else {
+			String spec = jsonString(json, "target");
+
+			if (spec.isEmpty() || !world->resolveTarget(spec, objectId) || objectId == 0) {
+				reply(core, requestId, cmd, false, "unknown target: " + spec);
+				return;
+			}
+		}
+
+		if (!zone->sendObjectMenuSelect(objectId, (uint8) radial)) {
+			reply(core, requestId, cmd, false, "not connected");
+			return;
+		}
+
+		JSONSerializationType extra;
+		extra["objectId"] = objectId;
+		extra["radial"] = radial;
+		reply(core, requestId, cmd, true, "", extra);
+		return;
+	}
+
 	if (cmd == "equip" || cmd == "unequip") {
 		if (world == nullptr) {
 			reply(core, requestId, cmd, false, "not zoned in");

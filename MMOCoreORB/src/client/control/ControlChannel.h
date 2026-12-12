@@ -26,6 +26,8 @@
  *   {"cmd":"mount"}                              /mount the vehicle that is out
  *   {"cmd":"mount","target":"123"}
  *   {"cmd":"dismount"}
+ *   {"cmd":"radial","item":"Name","entry":44}     radial entry on one of our objects (44: Call a companion)
+ *   {"cmd":"radial","target":"123","entry":20}    or on something in the world
  *
  * Everything that reaches the server (command, say, tell, groupChat,
  * target, leaveGroup, equip, unequip, attack, peace, and the companion's
