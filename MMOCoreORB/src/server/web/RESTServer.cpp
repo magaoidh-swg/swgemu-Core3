@@ -217,7 +217,13 @@ void RESTServer::registerEndpoints() {
 		}
 
 		if (sent == AgentChat::REPLY_TOO_LONG) {
-			apiRequest.fail("Invalid request, body is longer than " + String::valueOf(AgentChat::MAX_REPLY_CHARS) + " characters.");
+			apiRequest.fail("Invalid request, body does not fit in " + String::valueOf(AgentChat::MAX_REPLY_PARTS) + " tells of "
+					+ String::valueOf(AgentChat::REPLY_PART_CHARS) + " characters. Nothing was sent.");
+			return;
+		}
+
+		if (sent == AgentChat::REPLY_BAD_TEXT) {
+			apiRequest.fail("Invalid request, body is not valid UTF-8.");
 			return;
 		}
 
@@ -303,7 +309,8 @@ void RESTServer::routeRequest(http_request& request) {
 
 				info() << "REQUEST: " << apiRequest;
 
-				if (apiRequest.getElapsedTimeMS() > 500) {
+				// The agent inbox is a long poll: slow on purpose.
+				if (apiRequest.getElapsedTimeMS() > 500 && !endpointKey.beginsWith("GET:/v1/chat/agent/inbox/")) {
 					warning() << "SLOW API CALL: " << apiRequest;
 				}
 			} catch (Exception& e) {

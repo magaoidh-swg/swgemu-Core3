@@ -13,7 +13,10 @@
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/packets/chat/ChatInstantMessageToClient.h"
 
+#include <codecvt>
 #include <ctime>
+#include <locale>
+#include <stdexcept>
 
 AgentChat::AgentChat() : Logger("AgentChat") {
 }
@@ -70,7 +73,12 @@ AgentChat::TellResult AgentChat::receiveTell(CreatureObject* sender, const Unico
 	message.oid = sender->getObjectID();
 	message.accountId = ghost->getAccountID();
 	message.adminLevel = adminLevel;
-	message.text = text.toString();
+	try {
+		message.text = text.toString();
+	} catch (const std::range_error&) {
+		// An unpaired surrogate; the client does not send one.
+		return TOO_LONG;
+	}
 	message.time = (uint32)::time(nullptr);
 
 	{
@@ -105,8 +113,18 @@ bool AgentChat::readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMe
 	polled = true;
 	lastPoll = std::chrono::steady_clock::now();
 
+	// An id this server never issued means it restarted and the agent's cursor
+	// is from before: start over rather than drop the new messages.
+	if (after >= nextId)
+		after = 0;
+
 	while (!queue.empty() && queue.front().id <= after)
 		queue.pop_front();
+
+	// A new poll ends any earlier one still waiting: its client has given up or
+	// been replaced, and two polls would each get the same messages.
+	uint64 generation = ++pollGeneration;
+	arrived.notify_all();
 
 	if (queue.empty() && waitSeconds > 0) {
 		if (waiters >= MAX_WAITERS)
@@ -114,7 +132,9 @@ bool AgentChat::readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMe
 
 		waiters++;
 
-		arrived.wait_for(lock, std::chrono::seconds(waitSeconds), [this] { return !queue.empty(); });
+		arrived.wait_for(lock, std::chrono::seconds(waitSeconds), [this, generation] {
+			return !queue.empty() || generation != pollGeneration;
+		});
 
 		waiters--;
 
@@ -122,63 +142,16 @@ bool AgentChat::readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMe
 		lastPoll = std::chrono::steady_clock::now();
 	}
 
-	for (const auto& message : queue) {
-		if (message.id > after)
-			out.push_back(message);
+	if (generation == pollGeneration) {
+		for (const auto& message : queue) {
+			if (message.id > after)
+				out.push_back(message);
+		}
 	}
 
 	lastId = nextId - 1;
 
 	return true;
-}
-
-Vector<String> AgentChat::split(const String& text, int partChars, int maxParts) {
-	Vector<String> parts;
-
-	// Lines first, so a reply laid out on several lines keeps its breaks.
-	Vector<String> lines;
-	String rest = text.replaceAll("\r", "");
-
-	while (!rest.isEmpty()) {
-		int newline = rest.indexOf('\n');
-
-		if (newline < 0) {
-			lines.add(rest);
-			break;
-		}
-
-		lines.add(rest.subString(0, newline));
-		rest = rest.subString(newline + 1);
-	}
-
-	for (int i = 0; i < lines.size(); i++) {
-		String line = lines.get(i).trim();
-
-		while (!line.isEmpty()) {
-			if (parts.size() >= maxParts)
-				return parts;
-
-			if (line.length() <= partChars) {
-				parts.add(line);
-				break;
-			}
-
-			// The last space at or before partChars. (engine3's lastIndexOf with
-			// a start index searches forward from it, so scan by hand.)
-			int cut = partChars;
-
-			while (cut > 0 && line.charAt(cut) != ' ')
-				cut--;
-
-			if (cut <= 0)
-				cut = partChars;
-
-			parts.add(line.subString(0, cut).trim());
-			line = line.subString(cut).trim();
-		}
-	}
-
-	return parts;
 }
 
 int AgentChat::reply(const String& to, const String& body) {
@@ -187,13 +160,28 @@ int AgentChat::reply(const String& to, const String& body) {
 	if (name.isEmpty())
 		return REPLY_DISABLED;
 
-	if (body.length() > MAX_REPLY_CHARS)
+	// The body arrives as UTF-8. UnicodeString(String) would widen each byte on
+	// its own, so decode it here.
+	std::u16string text;
+
+	try {
+		std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> convertor;
+		text = convertor.from_bytes(body.toCharArray(), body.toCharArray() + body.length());
+	} catch (const std::range_error&) {
+		return REPLY_BAD_TEXT;
+	}
+
+	if (text.size() > (size_t)MAX_REPLY_CHARS)
 		return REPLY_TOO_LONG;
 
-	Vector<String> parts = split(body, REPLY_PART_CHARS, MAX_REPLY_PARTS);
+	auto parts = split(text, REPLY_PART_CHARS);
 
-	if (parts.size() == 0)
+	if (parts.empty())
 		return REPLY_EMPTY;
+
+	// Refuse rather than cut: the agent should learn its answer did not fit.
+	if (parts.size() > (size_t)MAX_REPLY_PARTS)
+		return REPLY_TOO_LONG;
 
 	auto zoneServer = ServerCore::getZoneServer();
 
@@ -214,8 +202,12 @@ int AgentChat::reply(const String& to, const String& body) {
 
 	Locker lock(player);
 
-	for (int i = 0; i < parts.size(); i++)
-		player->sendMessage(new ChatInstantMessageToClient("SWG", galaxy, name, UnicodeString(parts.get(i))));
+	for (const auto& part : parts) {
+		UnicodeString message;
+		message.append(reinterpret_cast<const UnicodeString::UnicodeCharType*>(part.data()), (int)part.size());
 
-	return parts.size();
+		player->sendMessage(new ChatInstantMessageToClient("SWG", galaxy, name, message));
+	}
+
+	return (int)parts.size();
 }

@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace server {
@@ -23,8 +24,6 @@ namespace creature {
 }
 }
 }
-
-using namespace server::zone::objects::creature;
 
 // One tell a staff member sent to the agent's name.
 class AgentChatMessage {
@@ -52,14 +51,15 @@ public:
 	static const int REPLY_DISABLED = -1;
 	static const int REPLY_OFFLINE = -2;
 	static const int REPLY_EMPTY = -3;
-	static const int REPLY_TOO_LONG = -4;
+	static const int REPLY_TOO_LONG = -4; // over MAX_REPLY_CHARS, or more than MAX_REPLY_PARTS tells
+	static const int REPLY_BAD_TEXT = -5; // not valid UTF-8
 
 	static const int MAX_QUEUE = 200;
 	static const int MAX_WAIT_SECONDS = 25;
 	static const int MAX_WAITERS = 2;
-	static const int MAX_REPLY_CHARS = 4000;
 	static const int REPLY_PART_CHARS = 240;
 	static const int MAX_REPLY_PARTS = 16;
+	static const int MAX_REPLY_CHARS = REPLY_PART_CHARS * MAX_REPLY_PARTS;
 
 private:
 	std::mutex mutex;
@@ -67,6 +67,7 @@ private:
 	std::deque<AgentChatMessage> queue;
 	uint64 nextId = 1;
 	int waiters = 0;
+	uint64 pollGeneration = 0;
 	bool polled = false;
 	std::chrono::steady_clock::time_point lastPoll;
 
@@ -81,19 +82,22 @@ public:
 
 	// Called from ChatManager for a tell to the agent's name. sender is the
 	// player who sent it; the text has not been formatted.
-	TellResult receiveTell(CreatureObject* sender, const UnicodeString& text);
+	TellResult receiveTell(server::zone::objects::creature::CreatureObject* sender, const UnicodeString& text);
 
 	// REST: drops messages up to and including `after`, then waits up to
-	// waitSeconds for one after it. False when too many requests are already
+	// waitSeconds for one after it. A newer poll ends an older one's wait, and
+	// the older one returns nothing. False when too many requests are already
 	// waiting.
 	bool readInbox(uint64 after, int waitSeconds, std::vector<AgentChatMessage>& out, uint64& lastId);
 
-	// REST: sends body as tells from the agent's name to the online character
-	// `to`, split on whitespace. Returns the number of tells or a REPLY_ value.
+	// REST: sends body (UTF-8) as tells from the agent's name to the online
+	// character `to`. Returns the number of tells or a REPLY_ value; nothing is
+	// sent unless all of it fits.
 	int reply(const String& to, const String& body);
 
-	// Splits text into parts of at most partChars, at whitespace where possible.
-	static Vector<String> split(const String& text, int partChars, int maxParts);
+	// Splits text into one-line parts of at most partChars UTF-16 units: short
+	// lines are packed together, long ones cut at whitespace where possible.
+	static std::vector<std::u16string> split(const std::u16string& text, size_t partChars);
 };
 
 #endif /* AGENTCHAT_H_ */
