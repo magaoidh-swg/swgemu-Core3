@@ -19,6 +19,8 @@
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/managers/skill/SkillManager.h"
+#include "server/zone/packets/scene/AttributeListMessage.h"
+#include "server/zone/objects/tangible/weapon/WeaponObject.h"
 #include "server/zone/managers/skill/SkillModManager.h"
 #include "server/zone/objects/cell/CellObject.h"
 #include "server/zone/objects/creature/CreatureObject.h"
@@ -2927,6 +2929,145 @@ void CompanionManager::storeStrayVehicles(CreatureObject* companion) {
 		if (controlled != nullptr && controlled->getLocalZone() != nullptr)
 			device->storeObject(companion, true);
 	}
+}
+
+namespace {
+	// combat_brawler -> Brawler, science_combatmedic -> Combatmedic, jedi_padawan -> Padawan.
+	String professionLabel(const String& name) {
+		String label = name;
+		const char* prefixes[] = {"combat_", "science_", "crafting_", "outdoors_", "social_", "jedi_", "force_discipline_", "force_rank_", "force_sensitive_", "pilot_"};
+
+		for (const char* prefix : prefixes) {
+			if (label.beginsWith(prefix)) {
+				label = label.subString(String(prefix).length());
+				break;
+			}
+		}
+
+		label = label.replaceAll("_", " ");
+
+		if (!label.isEmpty())
+			label = String(label.subString(0, 1)).toUpperCase() + label.subString(1);
+
+		return label;
+	}
+}
+
+void CompanionManager::fillEntryAttributes(AttributeListMessage* alm, CreatureObject* viewer, const String& name) {
+	auto zoneServer = ServerCore::getZoneServer();
+
+	if (alm == nullptr || zoneServer == nullptr || name.isEmpty())
+		return;
+
+	uint64 oid = zoneServer->getPlayerManager()->getObjectID(name);
+
+	if (oid == 0) {
+		alm->insertAttribute("companion", "no character by this name");
+		return;
+	}
+
+	Reference<CreatureObject*> character = zoneServer->getObject(oid).castTo<CreatureObject*>();
+	auto ghost = character != nullptr ? character->getPlayerObject() : nullptr;
+
+	if (character == nullptr || ghost == nullptr) {
+		alm->insertAttribute("companion", "character not found");
+		return;
+	}
+
+	// State and orders, from the record when it is called.
+	String state = "not called";
+	String mode;
+	String stance;
+
+	{
+		Locker guard(&mutex);
+		auto record = findRecord(oid);
+
+		if (record != nullptr) {
+			state = record->stowed ? "put away while you ride" : "called";
+			mode = record->mode;
+			stance = record->stance;
+		}
+	}
+
+	if (state == "called" && character->isDead())
+		state = "called, down (revive it)";
+	else if (state == "called" && character->isIncapacitated())
+		state = "called, incapacitated";
+
+	alm->insertAttribute("companion_state", state);
+
+	if (!mode.isEmpty())
+		alm->insertAttribute("companion_orders", mode + ", " + (stance == "assist" ? "assisting" : stance));
+
+	alm->insertAttribute("species", character->getSpeciesName());
+
+	// Professions: each started profession and how many of its boxes it has.
+	const SkillList* skills = character->getSkillList();
+	VectorMap<String, int> boxes;
+	SortedVector<String> masters;
+
+	for (int i = 0; skills != nullptr && i < skills->size(); ++i) {
+		Skill* skill = skills->get(i);
+		Skill* profession = skill != nullptr ? skill->getParent() : nullptr;
+
+		if (profession == nullptr || profession->getSkillName().beginsWith("species_") || profession->getSkillName() == "social_language")
+			continue;
+
+		String key = profession->getSkillName();
+		boxes.put(key, boxes.get(key) + 1);
+
+		if (skill->getSkillName().endsWith("_master"))
+			masters.put(key);
+	}
+
+	for (int i = 0; i < boxes.size(); ++i) {
+		String key = boxes.elementAt(i).getKey();
+		int count = boxes.elementAt(i).getValue();
+
+		StringBuffer line;
+		line << professionLabel(key) << ": " << (masters.contains(key) ? String("master") : String::valueOf(count) + (count == 1 ? " box" : " boxes"));
+		alm->insertAttribute("profession", line.toString());
+	}
+
+	StringBuffer points;
+	points << ghost->getSkillPoints() << " free";
+	alm->insertAttribute("skill_points", points.toString());
+
+	StringBuffer pools;
+	pools << character->getMaxHAM(CreatureAttribute::HEALTH) << " / " << character->getMaxHAM(CreatureAttribute::ACTION) << " / "
+		  << character->getMaxHAM(CreatureAttribute::MIND);
+	alm->insertAttribute("health_action_mind", pools.toString());
+
+	ManagedReference<WeaponObject*> weapon = character->getWeapon();
+	ManagedReference<WeaponObject*> unarmed = character->getDefaultWeapon();
+	alm->insertAttribute("weapon", weapon == nullptr || weapon == unarmed ? String("unarmed") : weapon->getDisplayedName());
+
+	// Vehicle and pets, from its datapad.
+	ManagedReference<SceneObject*> datapad = character->getSlottedObject("datapad");
+	String vehicle;
+	int pets = 0;
+
+	for (int i = 0; datapad != nullptr && i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr)
+			continue;
+
+		if (object->isPetControlDevice())
+			pets++;
+		else if (object->isVehicleControlDevice() && vehicle.isEmpty() && object->getCustomObjectName().toString() != kLoanerName)
+			vehicle = object->getDisplayedName();
+	}
+
+	if (!immersiveMounts())
+		alm->insertAttribute("vehicle", "none: puts itself away while you ride");
+	else if (vehicle.isEmpty())
+		alm->insertAttribute("vehicle", "none: rides a loaner swoop beside you");
+	else
+		alm->insertAttribute("vehicle", vehicle);
+
+	alm->insertAttribute("pets", String::valueOf(pets));
 }
 
 uint64 CompanionManager::getOwnerOid(uint64 companionOid) {

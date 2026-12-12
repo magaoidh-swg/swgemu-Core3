@@ -166,9 +166,11 @@
 #include "server/zone/objects/tangible/components/PobShipObjectMenuComponent.h"
 #include "server/zone/objects/tangible/components/StarshipPaintKitObjectMenuComponent.h"
 #include "server/zone/objects/tangible/components/StarshipTextureKitObjectMenuComponent.h"
+#include "server/zone/objects/intangible/components/CompanionEntryAttributeListComponent.h"
 
 ComponentManager::ComponentManager() {
 	components.put("ContainerComponent", new ContainerComponent());
+	components.put("CompanionEntryAttributeListComponent", new CompanionEntryAttributeListComponent());
 	components.put("PlayerContainerComponent", new PlayerContainerComponent());
 	components.put("LootContainerComponent", new LootContainerComponent());
 	components.put("RecycleToolContainerComponent", new RecycleToolContainerComponent());

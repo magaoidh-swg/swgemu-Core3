@@ -14,6 +14,18 @@
 
 struct lua_State;
 
+namespace server {
+namespace zone {
+namespace packets {
+namespace scene {
+	class AttributeListMessage;
+}
+}
+}
+}
+
+using namespace server::zone::packets::scene;
+
 // A profession ability the controller uses on its own, handed over by the
 // screenplay (setCompanionActions). "when" is the moment it is tried, "target"
 // who it is used on; the command itself enforces its costs and cooldowns.
@@ -111,6 +123,10 @@ public:
 	// The owner said something aloud. A pet's voice word (follow, stay, attack,
 	// guard, ...) is an order to the owner's companions within speaking range.
 	void handleOwnerSpeech(CreatureObject* owner, const String& text);
+
+	// The examine window of a companion's datapad entry: the named character's
+	// state, professions, skill points, pools, weapon, vehicle and pets.
+	void fillEntryAttributes(AttributeListMessage* alm, CreatureObject* viewer, const String& name);
 
 	// The companion gained experience of this type (PlayerManager::awardExperience,
 	// companion locked). Tells the owner about each box it can now train.
