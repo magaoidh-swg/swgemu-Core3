@@ -611,6 +611,9 @@ function Companions.playerMenu(profile, performance, dead)
 		end
 		table.insert(rows, { id = 76, label = "Stop performing", action = "stop", performance = "" })
 	end
+	if Companions.binding("openCompanionInventory") ~= nil then
+		table.insert(rows, { id = 77, label = "Open inventory", action = "inventory" })
+	end
 	return rows
 end
 
@@ -747,6 +750,16 @@ function Companions:runMenuAction(pPlayer, pCompanion, option)
 		local fn = self.binding("companionPerform")
 		if fn ~= nil then pcall(fn, pCompanion, "stop", "") end
 		self:say(pPlayer, name .. " will stop performing.")
+	elseif action == "inventory" then
+		local fn = self.binding("openCompanionInventory")
+		if fn == nil then
+			self:say(pPlayer, "Opening a companion's inventory is not available.")
+			return
+		end
+		local ok, opened, why = pcall(fn, pPlayer, pCompanion)
+		if not ok or not (opened == true or opened == 1) then
+			self:say(pPlayer, ok and type(why) == "string" and why ~= "" and why or ("Could not open " .. name .. "'s inventory."))
+		end
 	elseif action == "revive" then
 		local fn = self.binding("reviveCompanion")
 		if fn == nil then

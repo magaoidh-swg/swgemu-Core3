@@ -149,6 +149,11 @@ eq(labels(Companions.playerMenu("entertainer", { dance = "basic", music = "starw
 eq(labels(Companions.playerMenu("entertainer", { dance = "basic" }, false)), "Follow|Stay|Dismiss|Dance|Stop performing", "dance without music")
 eq(labels(Companions.playerMenu("support", {}, false)), "Follow|Stay|Dismiss", "support radial")
 eq(labels(Companions.playerMenu("idle", {}, false)), "Follow|Stay|Dismiss", "idle radial")
+openCompanionInventory = function() return true end
+eq(labels(Companions.playerMenu("combat", {}, false)), "Follow|Stay|Dismiss|Assist|Passive|Open inventory", "inventory entry once the binding exists")
+eq(labels(Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false)), "Follow|Stay|Dismiss|Dance|Play music|Stop performing|Open inventory", "entertainer radial fits with the inventory entry")
+eq(labels(Companions.playerMenu("combat", {}, true)), "Revive|Dismiss", "no inventory entry while dead")
+openCompanionInventory = nil
 eq(labels(Companions.playerMenu("combat", {}, true)), "Revive|Dismiss", "dead radial is revive and dismiss")
 eq(Companions.playerMenu("combat", {}, true)[1].action, "revive", "revive action")
 local deadIds = {}
@@ -280,6 +285,22 @@ eq(handed.stance, "assist", "the order itself still sets the stance")
 handed = {}
 Companions:runMenuAction("owner", "comp", { action = "dismiss" })
 eq(handed.commands, nil, "dismiss does not re-read the rotation")
+
+local opened = {}
+openCompanionInventory = function(owner, companion)
+	opened.owner, opened.companion = owner, companion
+	return false, "You are too far away."
+end
+said = {}
+Companions:runMenuAction("owner", "comp", { action = "inventory" })
+eq(opened.owner, "owner", "inventory opens for the owner")
+eq(opened.companion, "comp", "inventory of the companion")
+eq(said[#said], "You are too far away.", "a refusal tells the owner why")
+openCompanionInventory = function() return true end
+said = {}
+Companions:runMenuAction("owner", "comp", { action = "inventory" })
+eq(#said, 0, "a successful open says nothing")
+openCompanionInventory = nil
 
 local doctorPlan = Companions.configurationFor("spawn", {
 	profile = "support",
