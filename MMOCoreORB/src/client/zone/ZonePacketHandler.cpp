@@ -557,12 +557,35 @@ void ZonePacketHandler::handleConversation(uint32 type, Message* pack) {
 		// Either a plain unicode line, or a prose package whose first 16-bit
 		// unit after the size is a zero padding flag.
 		int start = pack->getOffset();
-		pack->parseInt();
+		uint32 units = pack->parseInt();
 		uint16 first = pack->parseShort();
 		pack->setOffset(start);
 
 		if (first == 0) {
-			parseProsePackage(pack, ev);
+			// The prose package's layout differs from the one parseProsePackage
+			// reads, so keep its readable runs: "@file:key" and parameter text.
+			pack->parseInt();
+			int end = Math::min((int) pack->size(), pack->getOffset() + (int) units * 2);
+			// A single zero byte is the high half of a UTF-16 character; two or
+			// more non-printable bytes separate fields.
+			String text;
+			int skipped = 0;
+
+			while (pack->getOffset() < end) {
+				char c = (char) pack->parseByte();
+
+				if (c >= 0x20 && c < 0x7F) {
+					if (skipped >= 2 && !text.isEmpty())
+						text += " ";
+
+					text += c;
+					skipped = 0;
+				} else {
+					skipped++;
+				}
+			}
+
+			ev["text"] = text.toCharArray();
 		} else {
 			UnicodeString text;
 			pack->parseUnicode(text);
