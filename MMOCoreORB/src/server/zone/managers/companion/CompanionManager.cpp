@@ -28,6 +28,7 @@
 #include "server/zone/objects/creature/ai/AiAgent.h"
 #include "server/zone/objects/creature/ai/Creature.h"
 #include "server/zone/objects/intangible/PetControlDevice.h"
+#include "server/zone/objects/intangible/VehicleControlDevice.h"
 #include "server/zone/objects/intangible/tasks/EnqueuePetCommand.h"
 #include "server/zone/objects/group/GroupObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
@@ -1351,7 +1352,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		return;
 
 	bool dismiss = false;
-	bool stow = false;
+	bool ownerRiding = false;
 
 	{
 		Locker ownerLock(owner);
@@ -1362,18 +1363,13 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		if (ownerGhost == nullptr || ownerGhost->isLinkDead() || !ownerGhost->isOnline())
 			dismiss = true;
 		else if (owner->isRidingMount())
-			stow = true;
+			ownerRiding = true;
 		else if (ownerZone == nullptr || ownerZone->isSpaceZone() || companionZone == nullptr || ownerZone != companionZone)
 			dismiss = true;
 	}
 
 	if (dismiss) {
 		dismissCompanion(companion);
-		return;
-	}
-
-	if (stow) {
-		stowCompanions(owner);
 		return;
 	}
 
@@ -1462,7 +1458,58 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 			if (ghost != nullptr && companion->isDead())
 				ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 
-			if (companion->isDead() || companion->isIncapacitated()) {
+			// The owner rides: a companion with a vehicle rides beside them; one
+			// without, or one told to stay, is put away as before until the
+			// owner dismounts.
+			bool riding = companion->isRidingMount();
+
+			if (ownerRiding && !riding && mode != "stay" && rideVehiclesEnabled())
+				riding = mountVehicle(companion);
+
+			if (ownerRiding && !riding) {
+				stowLocked(companion);
+				return;
+			}
+
+			if (!ownerRiding && riding) {
+				storeVehicle(companion);
+				riding = companion->isRidingMount();
+			} else if (!ownerRiding)
+				storeStrayVehicles(companion);
+
+			if (riding) {
+				// Move the rider, as a client does: updateZone then moves the
+				// vehicle under it (SceneObject::updateVehiclePosition), so the
+				// companion's own position, which dismount and its pets use, stays true.
+				ManagedReference<CreatureObject*> vehicle = companion->getParent().get().castTo<CreatureObject*>();
+				float vehicleSpeed = vehicle != nullptr ? vehicle->getRunSpeed() : companion->getRunSpeed();
+
+				Vector3 goal = view.local;
+				float gap = kFollowGap + 3.f;
+				goal.setX(view.local.getX() - Math::sin(view.heading) * gap);
+				goal.setY(view.local.getY() - Math::cos(view.heading) * gap);
+
+				float ownerDistance = companion->getWorldPosition().distanceTo(view.world);
+				bool arrived = ownerDistance <= gap;
+				float speed = 0.f;
+
+				if (!arrived) {
+					speed = Math::max(view.currentSpeed, 3.f);
+
+					if (ownerDistance > 15.f)
+						speed = Math::max(speed, vehicleSpeed);
+				}
+
+				moveCompanion(companion, record, goal, nullptr, view.zone, speed, arrived);
+
+				// Too far behind (a slower vehicle), or no path for a while: beside the owner.
+				if (ownerDistance > kTeleportDistance || (record->pathFailing && record->pathFailedSince.miliDifference() >= kPathFailMs)) {
+					companion->setPosition(goal.getX(), view.world.getZ(), goal.getY());
+					companion->incrementMovementCounter();
+					companion->updateZone(false, true);
+					record->pathFailing = false;
+				}
+			} else if (companion->isDead() || companion->isIncapacitated()) {
 				moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
 
 				// Force of will, regain consciousness: what it can do while down.
@@ -2641,6 +2688,129 @@ void CompanionManager::notifyExperience(CreatureObject* companion, const String&
 	for (int i = 0; i < announce.size(); ++i) {
 		owner->sendSystemMessage(companion->getFirstName() + " has the experience to train " + announce.get(i)
 				+ ". Talk to a trainer with " + companion->getFirstName() + " in your group.");
+	}
+}
+
+bool CompanionManager::rideVehiclesEnabled() {
+	return ConfigManager::instance()->getBool("Core3.CompanionManager.RideVehicles", true);
+}
+
+// Companion locked. Calls the first vehicle on the companion's datapad beside
+// it, with no call delay (its owner has just waited for their own), and mounts
+// it with the normal mount command. Creature mounts are not used.
+bool CompanionManager::mountVehicle(CreatureObject* companion) {
+	if (companion == nullptr || companion->getParent() != nullptr || companion->isInCombat() || companion->isDead() || companion->isIncapacitated())
+		return false;
+
+	Zone* zone = companion->getZone();
+
+	if (zone == nullptr || !zone->isGroundZone())
+		return false;
+
+	ManagedReference<SceneObject*> datapad = companion->getSlottedObject("datapad");
+
+	if (datapad == nullptr)
+		return false;
+
+	ManagedReference<VehicleControlDevice*> device;
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isVehicleControlDevice())
+			continue;
+
+		VehicleControlDevice* candidate = cast<VehicleControlDevice*>(object.get());
+		ManagedReference<TangibleObject*> controlled = candidate != nullptr ? candidate->getControlledObject() : nullptr;
+
+		if (controlled == nullptr || !controlled->isCreatureObject())
+			continue;
+
+		CreatureObject* candidateVehicle = controlled->asCreatureObject();
+
+		// A companion cannot take a vehicle to a garage; a disabled one stays put.
+		if (candidateVehicle->isDisabled() || candidateVehicle->isDead())
+			continue;
+
+		bool out = controlled->getLocalZone() != nullptr;
+
+		// One already out is the one to ride, if it is in reach.
+		if (out && !candidateVehicle->isInRange(companion, 7.f))
+			continue;
+
+		device = candidate;
+
+		if (out)
+			break;
+	}
+
+	if (device == nullptr)
+		return false;
+
+	ManagedReference<TangibleObject*> controlled = device->getControlledObject();
+	ManagedReference<CreatureObject*> vehicle = controlled != nullptr ? controlled->asCreatureObject() : nullptr;
+
+	if (vehicle == nullptr)
+		return false;
+
+	if (vehicle->getLocalZone() == nullptr) {
+		Locker deviceLock(device, companion);
+		Locker vehicleLock(vehicle, companion);
+		device->spawnObject(companion);
+	}
+
+	if (vehicle->getLocalZone() == nullptr)
+		return false;
+
+	runCommand(companion, "mount", vehicle->getObjectID(), UnicodeString(""));
+
+	return companion->isRidingMount();
+}
+
+// Companion locked. Dismounts and puts the vehicle away.
+void CompanionManager::storeVehicle(CreatureObject* companion) {
+	if (companion == nullptr || !companion->isRidingMount())
+		return;
+
+	// Dismount puts the rider at its last validated position, which a client
+	// keeps current and a companion does not.
+	auto ghost = companion->getPlayerObject();
+
+	if (ghost != nullptr)
+		ghost->updateLastValidatedPosition();
+
+	ManagedReference<SceneObject*> parent = companion->getParent().get();
+	CreatureObject* vehicle = parent != nullptr ? parent->asCreatureObject() : nullptr;
+	ManagedReference<ControlDevice*> device = vehicle != nullptr ? vehicle->getControlDevice().get() : nullptr;
+
+	if (device != nullptr && device->isVehicleControlDevice())
+		device->storeObject(companion, true);
+	else
+		runCommand(companion, "dismount", 0, UnicodeString(""));
+}
+
+// Companion locked, not riding. Stores any of its vehicles still out in the
+// world, such as one disabled under it, which dismounted it.
+void CompanionManager::storeStrayVehicles(CreatureObject* companion) {
+	if (companion == nullptr || companion->isRidingMount())
+		return;
+
+	ManagedReference<SceneObject*> datapad = companion->getSlottedObject("datapad");
+
+	if (datapad == nullptr)
+		return;
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isVehicleControlDevice())
+			continue;
+
+		VehicleControlDevice* device = cast<VehicleControlDevice*>(object.get());
+		ManagedReference<TangibleObject*> controlled = device != nullptr ? device->getControlledObject() : nullptr;
+
+		if (controlled != nullptr && controlled->getLocalZone() != nullptr)
+			device->storeObject(companion, true);
 	}
 }
 

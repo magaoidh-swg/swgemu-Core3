@@ -110,7 +110,8 @@ public:
 		//We need to crosslock buff and creature below
 		clocker.release();
 
-		CompanionManager::instance()->stowCompanions(creature);
+		// Companions ride their own vehicle or are put away by their control
+		// task (CompanionManager::runControl) within a tick.
 
 		for (int i = 0; i < restrictedBuffCRCs.size(); i++) {
 			uint32 buffCRC = restrictedBuffCRCs.get(i);
