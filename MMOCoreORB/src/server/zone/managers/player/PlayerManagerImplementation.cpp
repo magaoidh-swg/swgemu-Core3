@@ -2649,6 +2649,10 @@ int PlayerManagerImplementation::awardExperience(CreatureObject* player, const S
 
 	player->notifyObservers(ObserverEventType::XPAWARDED, player, xp);
 
+	// A companion that can now train a box tells its owner.
+	if (xp > 0 && playerObject->isServerControlled())
+		CompanionManager::instance()->notifyExperience(player, xpType);
+
 	if (sendSystemMessage) {
 		if (xp > 0) {
 			if (spaceBonus) {
