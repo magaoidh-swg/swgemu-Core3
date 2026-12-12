@@ -5,8 +5,6 @@
 #ifndef ZONECLIENT_H_
 #define ZONECLIENT_H_
 
-#include <atomic>
-
 #include "engine/engine.h"
 #include "client/zone/ZonePacketHandler.h"
 
@@ -15,10 +13,6 @@ class ZonePacketHandler;
 
 class ZoneClient : public ServiceHandler {
 	AtomicInteger packetCount;
-
-	// Wall-clock ms of the last datagram received from the zone server (any
-	// type: data, ack, net status response). Used for liveness detection.
-	std::atomic<uint64> lastReceivedMs;
 
 	Reference<BaseClient*> client;
 
@@ -119,13 +113,6 @@ public:
 
 	int getPacketCount() {
 		return packetCount.get();
-	}
-
-	// Milliseconds since the last datagram arrived from the server
-	uint64 getMillisSinceLastReceive() const {
-		uint64 now = System::getMiliTime();
-		uint64 last = lastReceivedMs.load();
-		return now > last ? now - last : 0;
 	}
 };
 

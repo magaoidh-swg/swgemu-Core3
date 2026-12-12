@@ -82,11 +82,6 @@ public:
 		// Success
 		result.setSuccess();
 		info() << "Zone-in complete - scene ready";
-
-		JSONSerializationType ev;
-		ev["characterOid"] = oid;
-		ev["galaxyId"] = core.targetGalaxyId;
-		core.emitEvent("zonedIn", ev);
 	}
 
 	bool isOK() const override {
