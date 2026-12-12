@@ -58,6 +58,10 @@ and move items in and out of a called companion's inventory.
 - Radial on the companion, for its owner: Follow, Stay, Dismiss; Assist and Passive for
   combat professions; Dance, Play music and Stop performing for entertainers; Open
   inventory; Equip...; Buff me for doctors; Revive when it is down.
+- Mounts: `Core3.CompanionManager.MountMode`. `immersive` (default): companions ride
+  beside a mounted owner on their own vehicle, or a "Loaner swoop" that is destroyed
+  when they dismount. `simple`: as in SWTOR, they vanish while the owner rides and come
+  back on dismount.
 - Voice orders: saying a pet's word aloud (follow, stay, attack or guard, stop) orders
   the owner's companions within 40 m, with no training (`handleOwnerSpeech`).
 - The profile follows the item in hand (weapon: combat, instrument: entertainer). The

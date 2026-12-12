@@ -29,6 +29,7 @@
 #include "server/zone/objects/creature/ai/Creature.h"
 #include "server/zone/objects/intangible/PetControlDevice.h"
 #include "server/zone/objects/intangible/VehicleControlDevice.h"
+#include "server/zone/objects/creature/VehicleObject.h"
 #include "server/zone/objects/intangible/tasks/EnqueuePetCommand.h"
 #include "server/zone/objects/group/GroupObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
@@ -50,6 +51,10 @@ namespace {
 	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
 	const float kInventoryDistance = 16.f;
 	const int kPetCallRetryTicks = 300; // 30 s at kTickMs
+	// The temporary speeder an immersive companion without a vehicle rides.
+	const char* const kLoanerName = "Loaner swoop";
+	const char* const kLoanerDevice = "object/intangible/vehicle/speederbike_swoop_pcd.iff";
+	const char* const kLoanerVehicle = "object/mobile/vehicle/speederbike_swoop.iff";
 	// Spoken orders reach companions within normal say range of the owner.
 	const float kVoiceRange = 40.f;
 
@@ -466,6 +471,8 @@ bool CompanionManager::dismissLocked(CreatureObject* companion) {
 	if (!stowed && ghost != nullptr && companion->getZone() != nullptr)
 		ghost->unload();
 
+	destroyLoaners(companion);
+
 	if (ghost != nullptr) {
 		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 		ghost->stopRecoveryEvent();
@@ -550,6 +557,8 @@ void CompanionManager::stowLocked(CreatureObject* companion) {
 
 	if (ghost != nullptr && companion->getZone() != nullptr)
 		ghost->unload();
+
+	destroyLoaners(companion);
 
 	if (ghost != nullptr) {
 		ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
@@ -921,6 +930,14 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	}
 
 	tryJoinOwnerGroup(owner, companion);
+
+	if (companion->isLockedByCurrentThread()) {
+		destroyLoaners(companion);
+	} else {
+		Locker loanerLock(companion);
+		destroyLoaners(companion);
+	}
+
 	callBestPet(companion);
 	outCompanion = companion;
 
@@ -1463,7 +1480,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 			// owner dismounts.
 			bool riding = companion->isRidingMount();
 
-			if (ownerRiding && !riding && mode != "stay" && rideVehiclesEnabled())
+			if (ownerRiding && !riding && mode != "stay" && immersiveMounts())
 				riding = mountVehicle(companion);
 
 			if (ownerRiding && !riding) {
@@ -2691,8 +2708,100 @@ void CompanionManager::notifyExperience(CreatureObject* companion, const String&
 	}
 }
 
-bool CompanionManager::rideVehiclesEnabled() {
-	return ConfigManager::instance()->getBool("Core3.CompanionManager.RideVehicles", true);
+// Core3.CompanionManager.MountMode, read at each mount:
+//   immersive (default): companions ride beside a mounted owner, on their own
+//     vehicle or a loaner swoop, and dismount with them.
+//   simple: as in SWTOR, companions vanish while the owner rides and come back
+//     beside them on dismount.
+// The older Core3.CompanionManager.RideVehicles = false still means simple.
+bool CompanionManager::immersiveMounts() {
+	auto config = ConfigManager::instance();
+
+	if (!config->getBool("Core3.CompanionManager.RideVehicles", true))
+		return false;
+
+	String mode = config->getString("Core3.CompanionManager.MountMode", "immersive");
+
+	return mode.toLowerCase() != "simple";
+}
+
+// Companion locked. A swoop made the way a vehicle deed makes one, placed on the
+// companion's datapad and named as a loaner so it can always be found and
+// destroyed again (destroyLoaners).
+VehicleControlDevice* CompanionManager::createLoaner(CreatureObject* companion) {
+	auto zoneServer = companion != nullptr ? companion->getZoneServer() : nullptr;
+	ManagedReference<SceneObject*> datapad = companion != nullptr ? companion->getSlottedObject("datapad") : nullptr;
+
+	if (zoneServer == nullptr || datapad == nullptr)
+		return nullptr;
+
+	Reference<VehicleControlDevice*> device = zoneServer->createObject(String(kLoanerDevice).hashCode(), 1).castTo<VehicleControlDevice*>();
+
+	if (device == nullptr)
+		return nullptr;
+
+	Locker deviceLock(device, companion);
+
+	Reference<VehicleObject*> vehicle = zoneServer->createObject(String(kLoanerVehicle).hashCode(), 1).castTo<VehicleObject*>();
+
+	if (vehicle == nullptr) {
+		device->destroyObjectFromDatabase(true);
+		return nullptr;
+	}
+
+	{
+		Locker vehicleLock(vehicle, companion);
+
+		vehicle->createChildObjects();
+		vehicle->setMaxCondition(3000);
+		vehicle->setConditionDamage(0);
+		vehicle->setCustomObjectName(UnicodeString(kLoanerName), false);
+	}
+
+	device->setControlledObject(vehicle);
+	device->setCustomObjectName(UnicodeString(kLoanerName), false);
+
+	if (!datapad->transferObject(device, -1)) {
+		device->destroyObjectFromDatabase(true);
+		return nullptr;
+	}
+
+	return device;
+}
+
+// Companion locked. Stores and destroys every loaner on the companion's datapad:
+// after a dismount, a stow or a dismiss, and when it is called (one left by a
+// crash).
+void CompanionManager::destroyLoaners(CreatureObject* companion) {
+	ManagedReference<SceneObject*> datapad = companion != nullptr ? companion->getSlottedObject("datapad") : nullptr;
+
+	if (datapad == nullptr)
+		return;
+
+	Vector<ManagedReference<VehicleControlDevice*> > loaners;
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isVehicleControlDevice())
+			continue;
+
+		if (object->getCustomObjectName().toString() == kLoanerName)
+			loaners.add(cast<VehicleControlDevice*>(object.get()));
+	}
+
+	for (int i = 0; i < loaners.size(); ++i) {
+		ManagedReference<VehicleControlDevice*> device = loaners.get(i);
+		ManagedReference<TangibleObject*> controlled = device->getControlledObject();
+
+		if (controlled != nullptr && controlled->getLocalZone() != nullptr)
+			device->storeObject(companion, true);
+
+		Locker deviceLock(device, companion);
+
+		device->destroyObjectFromWorld(true);
+		device->destroyObjectFromDatabase(true);
+	}
 }
 
 // Companion locked. Calls the first vehicle on the companion's datapad beside
@@ -2723,7 +2832,7 @@ bool CompanionManager::mountVehicle(CreatureObject* companion) {
 		VehicleControlDevice* candidate = cast<VehicleControlDevice*>(object.get());
 		ManagedReference<TangibleObject*> controlled = candidate != nullptr ? candidate->getControlledObject() : nullptr;
 
-		if (controlled == nullptr || !controlled->isCreatureObject())
+		if (controlled == nullptr || !controlled->isCreatureObject() || object->getCustomObjectName().toString() == kLoanerName)
 			continue;
 
 		CreatureObject* candidateVehicle = controlled->asCreatureObject();
@@ -2743,6 +2852,10 @@ bool CompanionManager::mountVehicle(CreatureObject* companion) {
 		if (out)
 			break;
 	}
+
+	// No usable vehicle of its own: ride a loaner.
+	if (device == nullptr)
+		device = createLoaner(companion);
 
 	if (device == nullptr)
 		return false;
@@ -2787,6 +2900,8 @@ void CompanionManager::storeVehicle(CreatureObject* companion) {
 		device->storeObject(companion, true);
 	else
 		runCommand(companion, "dismount", 0, UnicodeString(""));
+
+	destroyLoaners(companion);
 }
 
 // Companion locked, not riding. Stores any of its vehicles still out in the
