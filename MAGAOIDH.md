@@ -146,9 +146,12 @@ is driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 | Gear, performance, assist | Equips items, reports entertainer performance state, attacks the leader's target. |
 | Vehicles | Calls, mounts and rides a vehicle, and mounts when the leader does. |
 
-**Retired.** The client was built to run companion characters. Server-driven
-companions replaced it and are live. The image still compiles `core3client`, but
-nothing deploys it. Their removal is #48.
+**Test tool.** The client was built to run companion characters; server-driven
+companions replaced it for that (#48). It is kept so a coding agent can log a test
+character in and check a change in game: call a companion, fight, read system
+messages, talk to a trainer. Use a dedicated test account, never a player's own
+account or characters, and on the live server only with nobody else online.
+Nothing deploys it.
 
 ## Building
 
@@ -166,7 +169,7 @@ configure with `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`:
 cd MMOCoreORB && mkdir -p build/unix/ninja && cd build/unix/ninja
 cmake -G Ninja ../../.. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_NATIVE=OFF \
-  -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_BUILD_CLIENT=ON \
+  -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_REST_SERVER=ON -DENABLE_BUILD_CLIENT=ON \
   -DCOMPILE_TESTS=OFF -DRUN_GIT=OFF
 ninja core3 core3client
 ```
