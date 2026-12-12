@@ -1341,6 +1341,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 	String stance = "assist";
 	Vector<String> rotation;
 	Vector<String> heals;
+	Vector<Reference<CompanionAction*> > actions;
 	float range = kDefaultRange;
 	int healThreshold = 0;
 
@@ -1355,6 +1356,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		stance = record->stance;
 		rotation = record->rotation;
 		heals = record->heals;
+		actions = record->actions;
 		range = record->range;
 		healThreshold = record->healThreshold;
 	}
@@ -1421,6 +1423,10 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 			if (companion->isDead() || companion->isIncapacitated()) {
 				moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
+
+				// Force of will, regain consciousness: what it can do while down.
+				if (!companion->isDead())
+					runActions(companion, owner, record, actions, memberOids, 0);
 			} else {
 				standUp(companion);
 
@@ -1519,9 +1525,10 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 					record->pathFailing = false;
 				}
 
-				bool healed = false;
+				// Profession actions (revive, buffs, openers...) come before heals and attacks.
+				bool healed = runActions(companion, owner, record, actions, memberOids, stance == "assist" ? attackTargetId : 0);
 
-				if (healThreshold > 0 && heals.size() > 0) {
+				if (!healed && healThreshold > 0 && heals.size() > 0) {
 					if (record->healWait > 0) {
 						record->healWait--;
 					} else {
@@ -1604,6 +1611,151 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 	if (active != nullptr && !active->stowed && active->generation == task->generation && !task->isScheduled())
 		task->schedule(kTickMs);
+}
+
+// Runs at most one profession action per tick, in priority order: reviving a
+// fallen owner or group member, dragging one, abilities for when the companion
+// is low or incapacitated, openers on a new target, buffs, buffs the owner asked
+// for, and flourishes while performing. Each action waits its interval before it
+// is tried again, whether or not the server accepted it, so a refused command
+// (a cooldown, a missing kit) does not run every tick. Returns true if one ran.
+bool CompanionManager::runActions(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, const Vector<Reference<CompanionAction*> >& actions,
+		const Vector<uint64>& memberOids, uint64 attackTargetId) {
+	if (companion == nullptr || owner == nullptr || record == nullptr || actions.size() == 0)
+		return false;
+
+	auto zoneServer = companion->getZoneServer();
+
+	if (zoneServer == nullptr)
+		return false;
+
+	bool incapacitated = companion->isIncapacitated();
+
+	if (!incapacitated && (!companion->isNextActionPast() || companion->getCommandQueueSize() != 0))
+		return false;
+
+	bool inCombat = companion->isInCombat() || attackTargetId != 0;
+	bool performing = companion->getActiveSession(SessionFacadeType::ENTERTAINING) != nullptr;
+	bool low = inCombat && healthBelow(companion, 40);
+
+	if (record->ownerBuffRequested && record->ownerBuffUntil.isPast())
+		record->ownerBuffRequested = false;
+
+	// The owner or a group member who is dead, or down (dead or incapacitated).
+	auto findFallen = [&](bool deadOnly, float minDistance) -> uint64 {
+		Vector<uint64> candidates;
+		candidates.add(owner->getObjectID());
+
+		for (int i = 0; i < memberOids.size(); ++i) {
+			uint64 oid = memberOids.get(i);
+
+			if (oid != owner->getObjectID() && oid != companion->getObjectID())
+				candidates.add(oid);
+		}
+
+		for (int i = 0; i < candidates.size(); ++i) {
+			ManagedReference<SceneObject*> object = zoneServer->getObject(candidates.get(i));
+			CreatureObject* fallen = object != nullptr ? object->asCreatureObject() : nullptr;
+
+			if (fallen == nullptr || fallen->getZone() != companion->getZone())
+				continue;
+
+			bool down = fallen->isDead() || (!deadOnly && fallen->isIncapacitated());
+
+			if (!down)
+				continue;
+
+			float distance = companion->getWorldPosition().distanceTo(fallen->getWorldPosition());
+
+			if (distance >= minDistance && distance <= 32.f)
+				return fallen->getObjectID();
+		}
+
+		return 0;
+	};
+
+	static const char* order[] = {"ownerdead", "ownerdown", "incap", "low", "opener", "combat", "peace", "ownerbuff", "performing"};
+
+	for (int step = 0; step < 9; ++step) {
+		const String when = order[step];
+
+		uint64 fallenId = 0;
+
+		if (when == "ownerdead") {
+			if (incapacitated)
+				continue;
+			fallenId = findFallen(true, 0.f);
+			if (fallenId == 0)
+				continue;
+		} else if (when == "ownerdown") {
+			if (incapacitated)
+				continue;
+			// Drag only what is out of reach; a body at the companion's feet needs no dragging.
+			fallenId = findFallen(false, 8.f);
+			if (fallenId == 0)
+				continue;
+		} else if (when == "incap") {
+			if (!incapacitated)
+				continue;
+		} else if (incapacitated) {
+			continue;
+		} else if (when == "low") {
+			if (!low)
+				continue;
+		} else if (when == "opener") {
+			if (attackTargetId == 0)
+				continue;
+		} else if (when == "combat") {
+			if (!inCombat)
+				continue;
+		} else if (when == "peace") {
+			if (inCombat || performing)
+				continue;
+		} else if (when == "ownerbuff") {
+			if (!record->ownerBuffRequested || inCombat || owner->isInCombat())
+				continue;
+		} else if (when == "performing") {
+			if (!performing || inCombat)
+				continue;
+		}
+
+		for (int i = 0; i < actions.size(); ++i) {
+			CompanionAction* action = actions.get(i);
+
+			if (action == nullptr || action->when != when || !action->nextTry.isPast())
+				continue;
+
+			uint64 targetId = companion->getObjectID();
+
+			if (action->target == "enemy")
+				targetId = attackTargetId;
+			else if (action->target == "owner")
+				targetId = owner->getObjectID();
+
+			if (fallenId != 0)
+				targetId = fallenId;
+
+			if (targetId == 0)
+				continue;
+
+			action->nextTry.updateToCurrentTime();
+			action->nextTry.addMiliTime(Math::max(1000, action->intervalMs));
+
+			int result = runCommand(companion, action->command, targetId, UnicodeString(action->args));
+
+			if (result == QueueCommand::SUCCESS) {
+				// A requested owner buff runs once per request.
+				if (when == "ownerbuff") {
+					action->nextTry = record->ownerBuffUntil;
+					action->nextTry.addMiliTime(1000);
+				}
+
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 // A Creature Handler companion brings its best creature pet: the highest level
@@ -2383,6 +2535,280 @@ int CompanionManager::luaOpenCompanionInventory(lua_State* L) {
 
 	lua_pushboolean(L, true);
 	return 1;
+}
+
+namespace {
+	String fieldString(lua_State* L, int tableIndex, const char* key) {
+		lua_getfield(L, tableIndex, key);
+		String value = lua_isstring(L, -1) ? String(lua_tostring(L, -1)) : String();
+		lua_pop(L, 1);
+		return value;
+	}
+
+	// The owner and companion arguments of the owner-facing bindings, checked:
+	// the companion is the owner's, called, and within distance.
+	const char* checkOwnerAndCompanion(CreatureObject* owner, CreatureObject* companion, float distance) {
+		if (owner == nullptr || companion == nullptr || owner == companion)
+			return "Could not do that.";
+
+		if (CompanionManager::instance()->getOwnerOid(companion->getObjectID()) != owner->getObjectID())
+			return "That is not your companion.";
+
+		if (owner->getWorldPosition().distanceTo(companion->getWorldPosition()) > distance)
+			return "You are too far away.";
+
+		return nullptr;
+	}
+}
+
+// setCompanionActions(companion, { { command=, args=, when=, target=, interval= (seconds) }, ... })
+int CompanionManager::luaSetCompanionActions(lua_State* L) {
+	CreatureObject* companion = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+
+	if (companion == nullptr || lua_gettop(L) < 2 || !lua_istable(L, 2)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	Vector<Reference<CompanionAction*> > actions;
+
+	for (int i = 1; i <= 64; ++i) {
+		lua_rawgeti(L, 2, i);
+
+		if (lua_isnil(L, -1)) {
+			lua_pop(L, 1);
+			break;
+		}
+
+		if (lua_istable(L, -1)) {
+			int entry = lua_gettop(L);
+			Reference<CompanionAction*> action = new CompanionAction();
+			action->command = fieldString(L, entry, "command").toLowerCase();
+			action->args = fieldString(L, entry, "args");
+			action->when = fieldString(L, entry, "when");
+			action->target = fieldString(L, entry, "target");
+
+			lua_getfield(L, entry, "interval");
+			if (lua_isnumber(L, -1))
+				action->intervalMs = (int)(lua_tonumber(L, -1) * 1000.0);
+			lua_pop(L, 1);
+
+			if (!action->command.isEmpty() && !action->when.isEmpty())
+				actions.add(action);
+		}
+
+		lua_pop(L, 1);
+	}
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+
+	if (record == nullptr) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	record->actions = actions;
+	lua_pushboolean(L, true);
+
+	return 1;
+}
+
+// companionBuffOwner(owner, companion): the companion applies its owner buffs
+// (doctor enhancements) over the next 90 s, each once, out of combat.
+int CompanionManager::luaCompanionBuffOwner(lua_State* L) {
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	CreatureObject* companion = lua_gettop(L) >= 2 ? creatureArgument(L, 2) : nullptr;
+
+	const char* refusal = checkOwnerAndCompanion(owner, companion, 32.f);
+
+	if (refusal != nullptr) {
+		lua_pushboolean(L, false);
+		lua_pushstring(L, refusal);
+		return 2;
+	}
+
+	Locker guard(&CompanionManager::instance()->mutex);
+	auto record = CompanionManager::instance()->findRecord(companion->getObjectID());
+	bool any = false;
+
+	if (record != nullptr) {
+		record->ownerBuffUntil.updateToCurrentTime();
+		record->ownerBuffUntil.addMiliTime(90000);
+		record->ownerBuffRequested = true;
+
+		for (int i = 0; i < record->actions.size(); ++i) {
+			auto action = record->actions.get(i);
+
+			if (action != nullptr && action->when == "ownerbuff") {
+				action->nextTry.updateToCurrentTime();
+				any = true;
+			}
+		}
+	}
+
+	lua_pushboolean(L, any);
+
+	if (!any) {
+		lua_pushstring(L, "Nothing to buff you with.");
+		return 2;
+	}
+
+	return 1;
+}
+
+namespace {
+	// The equip command for an item in a companion's inventory, or empty.
+	String equipCommandFor(SceneObject* item) {
+		if (item == nullptr)
+			return "";
+
+		if (item->isWeaponObject())
+			return "transferitemweapon";
+
+		if (item->isArmorObject())
+			return "transferitemarmor";
+
+		if (item->isWearableObject() || item->isWearableContainerObject())
+			return "transferitemmisc";
+
+		return "";
+	}
+}
+
+// getCompanionEquippable(owner, companion): { { oid = "<id>", name = "<name>" }, ... }
+// for weapons, armour and clothing at the top of the companion's inventory.
+int CompanionManager::luaGetCompanionEquippable(lua_State* L) {
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	CreatureObject* companion = lua_gettop(L) >= 2 ? creatureArgument(L, 2) : nullptr;
+
+	lua_newtable(L);
+
+	if (checkOwnerAndCompanion(owner, companion, kInventoryDistance) != nullptr)
+		return 1;
+
+	auto list = [&]() {
+		Reference<SceneObject*> inventory = companion->getSlottedObject("inventory");
+
+		if (inventory == nullptr)
+			return;
+
+		int row = 0;
+
+		for (int i = 0; i < inventory->getContainerObjectsSize() && row < 100; ++i) {
+			Reference<SceneObject*> item = inventory->getContainerObject(i);
+
+			if (item == nullptr || equipCommandFor(item).isEmpty())
+				continue;
+
+			lua_newtable(L);
+			lua_pushstring(L, String::valueOf(item->getObjectID()).toCharArray());
+			lua_setfield(L, -2, "oid");
+			lua_pushstring(L, item->getDisplayedName().toCharArray());
+			lua_setfield(L, -2, "name");
+			lua_rawseti(L, -2, ++row);
+		}
+	};
+
+	if (owner->isLockedByCurrentThread()) {
+		Locker clock(companion, owner);
+		list();
+	} else {
+		Locker lock(companion);
+		list();
+	}
+
+	return 1;
+}
+
+// companionEquip(owner, companion, "<item oid>"): the companion equips that item
+// from its inventory with the same command a player's client sends, so race,
+// faction, skill and certification rules apply. Returns true, or false and why.
+int CompanionManager::luaCompanionEquip(lua_State* L) {
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	CreatureObject* companion = lua_gettop(L) >= 2 ? creatureArgument(L, 2) : nullptr;
+	String oidText = lua_gettop(L) >= 3 && lua_isstring(L, 3) ? String(lua_tostring(L, 3)) : String();
+
+	auto refuse = [L](const char* reason) {
+		lua_pushboolean(L, false);
+		lua_pushstring(L, reason);
+		return 2;
+	};
+
+	const char* refusal = checkOwnerAndCompanion(owner, companion, kInventoryDistance);
+
+	if (refusal != nullptr)
+		return refuse(refusal);
+
+	uint64 itemId = UnsignedLong::valueOf(oidText);
+
+	if (itemId == 0)
+		return refuse("Could not find that item.");
+
+	int result = QueueCommand::GENERALERROR;
+
+	auto equip = [&]() {
+		Reference<SceneObject*> inventory = companion->getSlottedObject("inventory");
+
+		if (inventory == nullptr || companion->isDead() || companion->isIncapacitated() || companion->isInCombat())
+			return false;
+
+		Reference<SceneObject*> item;
+
+		for (int i = 0; i < inventory->getContainerObjectsSize(); ++i) {
+			Reference<SceneObject*> candidate = inventory->getContainerObject(i);
+
+			if (candidate != nullptr && candidate->getObjectID() == itemId) {
+				item = candidate;
+				break;
+			}
+		}
+
+		String command = equipCommandFor(item);
+
+		if (command.isEmpty())
+			return false;
+
+		String args = String::valueOf(companion->getObjectID()) + " 4 0 0 0";
+		result = CompanionManager::instance()->runCommand(companion, command, itemId, UnicodeString(args));
+
+		return true;
+	};
+
+	bool found = false;
+
+	if (owner->isLockedByCurrentThread()) {
+		Locker clock(companion, owner);
+		found = equip();
+	} else {
+		Locker lock(companion);
+		found = equip();
+	}
+
+	if (!found)
+		return refuse("That item cannot be equipped now.");
+
+	if (result != QueueCommand::SUCCESS)
+		return refuse("The companion cannot use that item.");
+
+	lua_pushboolean(L, true);
+	return 1;
+}
+
+int DirectorManager::setCompanionActions(lua_State* L) {
+	return CompanionManager::luaSetCompanionActions(L);
+}
+
+int DirectorManager::companionBuffOwner(lua_State* L) {
+	return CompanionManager::luaCompanionBuffOwner(L);
+}
+
+int DirectorManager::getCompanionEquippable(lua_State* L) {
+	return CompanionManager::luaGetCompanionEquippable(L);
+}
+
+int DirectorManager::companionEquip(lua_State* L) {
+	return CompanionManager::luaCompanionEquip(L);
 }
 
 int DirectorManager::openCompanionInventory(lua_State* L) {

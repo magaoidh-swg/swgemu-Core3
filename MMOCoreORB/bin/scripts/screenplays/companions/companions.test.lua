@@ -634,6 +634,71 @@ eq(still.bucket[2].link, "msg2_2", "stock link restored")
 
 LuaConversationScreen = savedScreen
 
+-- Profession actions
+local none2 = function() return false end
+eq(#Companions.buildActions(none2), 0, "no abilities, no actions")
+local doctor = Companions.buildActions(grant({ reviveplayer = true, healenhance = true }))
+eq(#doctor, 7, "revive plus six enhancements")
+eq(doctor[1].command, "reviveplayer", "revive first")
+eq(doctor[1].when, "ownerdead", "revive on a dead owner")
+eq(doctor[2].args, "health", "enhancement carries its stat")
+eq(Companions.canBuffOwner(doctor), true, "a doctor can buff the owner")
+eq(Companions.canBuffOwner(Companions.buildActions(grant({ warcry1 = true }))), false, "a brawler cannot")
+local dancer = Companions.buildActions(grant({ ["flourish+1"] = true, ["flourish+3"] = true }))
+eq(#dancer, 2, "flourishes by their flourish+N ability")
+eq(dancer[2].command, "flourish", "flourish command")
+eq(dancer[2].args, "3", "flourish number as the argument")
+eq(dancer[2].when, "performing", "flourish while performing")
+local sl = Companions.buildActions(grant({ volleyfire = true, rally = true, boostmorale = true }))
+eq(sl[1].when, "opener", "volley fire on the target")
+eq(sl[2].command, "rally", "rally in combat")
+eq(sl[3].when, "peace", "boost morale between fights")
+local whens = { ownerdead = true, ownerdown = true, incap = true, low = true, opener = true, combat = true, peace = true, ownerbuff = true, performing = true }
+local targets = { self = true, enemy = true, owner = true }
+for _, action in ipairs(Companions.ACTIONS) do
+	truthy(whens[action.when], "known when for " .. action.command)
+	truthy(targets[action.target], "known target for " .. action.command)
+	truthy(type(action.interval) == "number" and action.interval >= 1, "interval for " .. action.command)
+end
+
+-- Radial numbering, Buff me and Equip
+setCompanionMode = function() end
+setCompanionStance = function() end
+dismissCompanion = function() end
+companionPerform = function() end
+openCompanionInventory = function() return true end
+companionBuffOwner = function() return true end
+getCompanionEquippable = function() return {} end
+companionEquip = function() return true end
+local full = Companions.playerMenu("combat", {}, false, { canBuffOwner = true })
+eq(labels(full), "Follow|Stay|Dismiss|Assist|Passive|Buff me|Open inventory|Equip...", "combat doctor radial")
+eq(full[1].id, 69, "ids start at 69")
+eq(full[#full].id, 76, "ids follow in order")
+local busy = Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false, { canBuffOwner = true })
+eq(#busy, 9, "at most nine entries")
+eq(busy[9].id, 77, "last id is 77")
+eq(labels(Companions.playerMenu("combat", {}, false, {})), "Follow|Stay|Dismiss|Assist|Passive|Open inventory|Equip...", "no Buff me without owner buffs")
+
+said = {}
+local buffArgs = {}
+companionBuffOwner = function(o, c) buffArgs.owner, buffArgs.companion = o, c return true end
+Companions:runMenuAction("owner", "comp", { action = "buffowner" })
+eq(buffArgs.companion, "comp", "buff me asks the companion")
+eq(said[#said], "Tolo will buff you when you are both out of combat.", "buff me is acknowledged")
+companionBuffOwner = function() return false, "Nothing to buff you with." end
+Companions:runMenuAction("owner", "comp", { action = "buffowner" })
+eq(said[#said], "Nothing to buff you with.", "buff refusal shown")
+Companions:runMenuAction("owner", "comp", { action = "equip" })
+eq(said[#said], "Tolo has nothing to equip. Open Tolo's inventory and put a weapon or armour in it.", "empty equip list explained")
+
+local passed = {}
+setCompanionActions = function(_, list) passed.actions = list end
+setCompanionRotation, setCompanionHeals = function() end, function() end
+Companions.applySettings("comp", "refresh")
+truthy(type(passed.actions) == "table", "actions are handed to the controller")
+setCompanionMode, setCompanionStance, dismissCompanion, companionPerform = nil, nil, nil, nil
+openCompanionInventory, companionBuffOwner, getCompanionEquippable, companionEquip, setCompanionActions = nil, nil, nil, nil, nil
+
 if failed > 0 then
 	io.stderr:write(failed .. " failed\n")
 	os.exit(1)

@@ -10,6 +10,7 @@
 
 #include "CombatQueueCommand.h"
 #include "server/zone/objects/group/GroupObject.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 class SquadLeaderCommand : public CombatQueueCommand {
 protected:
@@ -49,6 +50,14 @@ public:
 		}
 
 		if (group->getLeader() != player) {
+			// A called companion leads for its owner: its squad commands work
+			// when the owner leads the group it is in.
+			PlayerObject* ghost = player->getPlayerObject();
+
+			if (ghost != nullptr && ghost->isServerControlled()
+					&& CompanionManager::instance()->getOwnerOid(player->getObjectID()) == group->getLeader()->getObjectID())
+				return true;
+
 			player->sendSystemMessage("@error_message:not_group_leader");
 			return false;
 		}
