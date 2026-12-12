@@ -163,7 +163,12 @@ Vector<String> AgentChat::split(const String& text, int partChars, int maxParts)
 				break;
 			}
 
-			int cut = line.lastIndexOf(' ', partChars);
+			// The last space at or before partChars. (engine3's lastIndexOf with
+			// a start index searches forward from it, so scan by hand.)
+			int cut = partChars;
+
+			while (cut > 0 && line.charAt(cut) != ' ')
+				cut--;
 
 			if (cut <= 0)
 				cut = partChars;
