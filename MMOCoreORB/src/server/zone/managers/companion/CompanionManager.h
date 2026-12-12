@@ -139,11 +139,11 @@ private:
 	bool healthBelow(CreatureObject* creature, int thresholdPercent);
 	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
 	int assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
-	// mover: what actually moves, the companion or the vehicle it rides (default: the companion).
-	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop, CreatureObject* mover = nullptr);
+	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	bool rideVehiclesEnabled();
 	bool mountVehicle(CreatureObject* companion);
 	void storeVehicle(CreatureObject* companion);
+	void storeStrayVehicles(CreatureObject* companion);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	void standUp(CreatureObject* companion);
 	bool runActions(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, const Vector<Reference<CompanionAction*> >& actions,
