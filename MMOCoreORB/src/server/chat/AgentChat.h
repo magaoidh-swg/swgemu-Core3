@@ -1,0 +1,98 @@
+/*
+				Copyright <SWGEmu>
+		See file COPYING for copying conditions.
+*/
+
+#ifndef AGENTCHAT_H_
+#define AGENTCHAT_H_
+
+#include "engine/engine.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+
+namespace server {
+namespace zone {
+namespace objects {
+namespace creature {
+	class CreatureObject;
+}
+}
+}
+}
+
+using namespace server::zone::objects::creature;
+
+// One tell a staff member sent to the agent's name.
+class AgentChatMessage {
+public:
+	uint64 id = 0;
+	String from;
+	uint64 oid = 0;
+	uint32 accountId = 0;
+	uint32 adminLevel = 0;
+	String text;
+	uint32 time = 0;
+};
+
+// Tells to a configured name (Core3.AgentChat.Name) go to an outside agent
+// instead of a character. Staff tells are queued; the agent reads them through
+// the REST API (/v1/chat/agent/inbox) and answers through /v1/chat/agent/reply,
+// which sends tells from that name. The name is not a character: it cannot be
+// created, and a real character with that name, if one exists, still gets its
+// tells.
+class AgentChat : public Singleton<AgentChat>, public Object, public Logger {
+public:
+	enum TellResult { DISABLED, NOT_ALLOWED, NOT_CONNECTED, TOO_LONG, QUEUED };
+
+	// Results of reply() other than a count of tells sent.
+	static const int REPLY_DISABLED = -1;
+	static const int REPLY_OFFLINE = -2;
+	static const int REPLY_EMPTY = -3;
+	static const int REPLY_TOO_LONG = -4;
+
+	static const int MAX_QUEUE = 200;
+	static const int MAX_WAIT_SECONDS = 25;
+	static const int MAX_WAITERS = 2;
+	static const int MAX_REPLY_CHARS = 4000;
+	static const int REPLY_PART_CHARS = 240;
+	static const int MAX_REPLY_PARTS = 16;
+
+private:
+	std::mutex mutex;
+	std::condition_variable arrived;
+	std::deque<AgentChatMessage> queue;
+	uint64 nextId = 1;
+	int waiters = 0;
+	bool polled = false;
+	std::chrono::steady_clock::time_point lastPoll;
+
+	bool isConnectedLocked();
+
+public:
+	AgentChat();
+
+	// The configured name, empty when the feature is off.
+	String getName();
+	bool isAgentName(const String& firstName);
+
+	// Called from ChatManager for a tell to the agent's name. sender is the
+	// player who sent it; the text has not been formatted.
+	TellResult receiveTell(CreatureObject* sender, const UnicodeString& text);
+
+	// REST: drops messages up to and including `after`, then waits up to
+	// waitSeconds for one after it. False when too many requests are already
+	// waiting.
+	bool readInbox(uint64 after, int waitSeconds, Vector<AgentChatMessage>& out, uint64& lastId);
+
+	// REST: sends body as tells from the agent's name to the online character
+	// `to`, split on whitespace. Returns the number of tells or a REPLY_ value.
+	int reply(const String& to, const String& body);
+
+	// Splits text into parts of at most partChars, at whitespace where possible.
+	static Vector<String> split(const String& text, int partChars, int maxParts);
+};
+
+#endif /* AGENTCHAT_H_ */

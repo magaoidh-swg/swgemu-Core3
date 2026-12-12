@@ -21,6 +21,7 @@
 #include "APIProxyObjectManager.h"
 #include "APIProxyGuildManager.h"
 #include "APIProxyConfigManager.h"
+#include "server/chat/AgentChat.h"
 #include "APIProxyStatisticsManager.h"
 
 // Workaround for googletest conflict
@@ -149,6 +150,93 @@ void RESTServer::registerEndpoints() {
 
 	addEndpoint(RESTEndpoint("POST:/v1/chat/(mail|message|galaxy)/", {"msgType"}, [this] (APIRequest& apiRequest) -> void {
 		mChatManagerProxy->handle(apiRequest);
+	}));
+
+	// Tells staff sent to the agent's name (Core3.AgentChat.Name). Long poll:
+	// drops messages up to `after`, then waits up to `wait` seconds for more.
+	addEndpoint(RESTEndpoint("GET:/v1/chat/agent/inbox/", {}, [this] (APIRequest& apiRequest) -> void {
+		auto agentChat = AgentChat::instance();
+		String name = agentChat->getName();
+
+		if (name.isEmpty()) {
+			apiRequest.fail("Agent chat is off: Core3.AgentChat.Name is not set.", "", APIRequestStatus::NotFound);
+			return;
+		}
+
+		uint64 after = apiRequest.getQueryFieldUnsignedLong("after", false, 0);
+		int wait = (int)apiRequest.getQueryFieldUnsignedLong("wait", false, 0);
+
+		Vector<AgentChatMessage> messages;
+		uint64 lastId = 0;
+
+		if (!agentChat->readInbox(after, wait, messages, lastId)) {
+			apiRequest.fail("Too many requests are already waiting on the inbox.", "", APIRequestStatus::ServiceUnavailable);
+			return;
+		}
+
+		JSONSerializationType result;
+		auto list = JSONSerializationType::array();
+
+		for (const auto& message : messages) {
+			JSONSerializationType item;
+			item["id"] = message.id;
+			item["from"] = message.from;
+			item["oid"] = message.oid;
+			item["account"] = message.accountId;
+			item["admin_level"] = message.adminLevel;
+			item["text"] = message.text;
+			item["time"] = message.time;
+			list.push_back(item);
+		}
+
+		result["agent"] = name;
+		result["last_id"] = lastId;
+		result["messages"] = list;
+
+		apiRequest.success(result);
+	}));
+
+	// The agent's answer, sent as tells from its name.
+	addEndpoint(RESTEndpoint("POST:/v1/chat/agent/reply/", {}, [this] (APIRequest& apiRequest) -> void {
+		if (!apiRequest.parseRequestJSON())
+			return;
+
+		auto to = apiRequest.getRequestFieldString("to", true);
+		auto body = apiRequest.getRequestFieldString("body", true);
+
+		if (to.isEmpty() || body.isEmpty()) {
+			apiRequest.fail("Invalid request, to and body are required.");
+			return;
+		}
+
+		int sent = AgentChat::instance()->reply(to, body);
+
+		if (sent == AgentChat::REPLY_DISABLED) {
+			apiRequest.fail("Agent chat is off: Core3.AgentChat.Name is not set.", "", APIRequestStatus::NotFound);
+			return;
+		}
+
+		if (sent == AgentChat::REPLY_TOO_LONG) {
+			apiRequest.fail("Invalid request, body is longer than " + String::valueOf(AgentChat::MAX_REPLY_CHARS) + " characters.");
+			return;
+		}
+
+		if (sent == AgentChat::REPLY_EMPTY) {
+			apiRequest.fail("Invalid request, body is empty.");
+			return;
+		}
+
+		JSONSerializationType result;
+
+		if (sent == AgentChat::REPLY_OFFLINE) {
+			result["delivered"] = false;
+			result["reason"] = "offline";
+		} else {
+			result["delivered"] = true;
+			result["parts"] = sent;
+		}
+
+		apiRequest.success(result);
 	}));
 
 	info() << "Registered " << mAPIEndpoints.size() << " endpoint(s)";
