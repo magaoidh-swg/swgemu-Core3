@@ -14,19 +14,60 @@ Call runs `spawnCompanion(player, characterOid)`. A refusal is the reason
 string from that call, shown to the player. After a successful spawn the
 screenplay reads the character that was just loaded, then:
 
-- `setCompanionRotation(companion, commands, range)` with the weapon
-  rotation, strongest first, and the fighting distance in metres. An empty
-  list means auto-attack only.
+- `setCompanionRotation(companion, commands, range)` with the rotation and
+  the fighting distance in metres. An empty list means auto-attack only.
 - `setCompanionHeals(companion, commands, 70)` with the heal commands the
   character actually has, best first. 70 is `Companions.HEAL_THRESHOLD`.
-  A character with none gets an empty list.
+  A character with none gets an empty list. Heals run in every profile.
 - `setCompanionStance(companion, "assist")` for a combat profile and
   `"passive"` otherwise.
 
-Training a box later refreshes the rotation and the heal list only. It does
-not change stance or follow. Login does not configure anyone. A companion
-the controller puts away while the owner is mounted, and brings back on
-dismount, keeps the settings it already had.
+### Profile
+
+The profile follows what the character holds in its right hand, because
+certifications already decide what it can equip:
+
+| Held | Profile |
+|---|---|
+| a weapon (`object/weapon/...`) | combat |
+| an instrument (`.../instrument/...`) | entertainer |
+| nothing, and it has unarmed specials or Force attacks | combat |
+| nothing, and it can dance | entertainer |
+| nothing, and it has heals | support |
+| anything else | idle |
+
+The profile sets the opening stance and the radial entries only.
+
+### Rotation
+
+`Companions.ROTATIONS` lists every damaging special of each weapon line,
+taken from `bin/scripts/commands` and ordered by `damageMultiplier /
+speedMultiplier`, best first. Every tier is there, so a novice uses its
+novice specials and a master its master ones. Pistols, carbines and rifles
+also get the Marksman shots any ranged weapon can use; lightsabers get the
+saber throws and slashes. The rotation keeps the first six the character
+has. The controller fires the first one the server accepts and falls back
+to the plain attack, so the list is a priority order.
+
+A character with Force attacks (`Companions.FORCE_ATTACKS`) keeps the last
+slot for the best of them; with no weapon specials, Force attacks fill the
+list. Rocket launchers and particle beams have no specials and use the
+plain attack. Left out: commands with no damage (aim, warning and threaten
+shots) and `snipershot`, a fixed 135 that does not scale with the weapon.
+
+Professions whose combat is not weapon specials are not driven yet: Squad
+Leader group commands, Brawler warcry and intimidate, Creature Handler pets,
+Ranger traps, Combat Medic and Commando thrown items, and doctor
+enhancements (magaoidh-swg/swgemu-Core3#40).
+
+### Refresh
+
+Training a box, and every Follow, Stay, Assist or Passive order, re-reads
+the rotation and the heal list from the weapon in hand, so a companion
+handed a new weapon uses it at once. That does not change stance or follow.
+Login does not configure anyone. A companion the controller puts away while
+the owner is mounted, and brings back on dismount, keeps the settings it
+already had.
 
 The datapad entry has Call and Dismiss. The companion's own character has
 one Companion entry (radial id 68) for its owner only, checked with

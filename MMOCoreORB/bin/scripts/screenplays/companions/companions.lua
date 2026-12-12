@@ -72,37 +72,6 @@ Companions.RANGE = {
 	unknown = 3,
 }
 
-Companions.COMBAT_SKILLS = {
-	"combat_brawler_novice",
-	"combat_marksman_novice",
-	"combat_unarmed_novice",
-	"combat_1hsword_novice",
-	"combat_2hsword_novice",
-	"combat_polearm_novice",
-	"combat_pistol_novice",
-	"combat_carbine_novice",
-	"combat_rifleman_novice",
-	"combat_smuggler_novice",
-	"combat_bountyhunter_novice",
-	"combat_commando_novice",
-	"outdoors_squadleader_novice",
-	"force_discipline_light_saber_novice",
-	"force_discipline_powers_novice",
-	"force_discipline_healing_novice",
-}
-
-Companions.ENTERTAINER_SKILLS = {
-	"social_entertainer_novice",
-	"social_dancer_novice",
-	"social_musician_novice",
-}
-
-Companions.DOCTOR_SKILLS = {
-	"science_doctor_novice",
-	"science_medic_novice",
-	"science_combatmedic_novice",
-}
-
 Companions.DANCES = {
 	"basic", "basic2", "rhythmic", "rhythmic2", "formal", "popular", "poplock",
 	"lyrical", "exotic", "exotic2", "exotic3", "exotic4", "footloose",
@@ -114,66 +83,104 @@ Companions.SONGS = {
 	"ballad", "funk", "waltz", "virtuoso", "western",
 }
 
--- Specials are strongest first and do not include the basic attack.
--- Names are the command name fields under bin/scripts/commands. At most
--- five specials are kept, then the basic attack, six commands in all.
+-- Every damaging special of each weapon line, from bin/scripts/commands,
+-- ordered by damageMultiplier / speedMultiplier (damage per unit of time),
+-- best first. All tiers are listed: buildRotation keeps the ones the
+-- character has, so a novice and a master of the same line both get a full
+-- rotation. Pistols, carbines and rifles include the Marksman shots any
+-- ranged weapon can use; lightsabers include the saber throws and slashes.
+-- Left out: commands with no damage (aim, warning and threaten shots) and
+-- snipershot, a fixed 135 that does not scale with the weapon.
+-- Rocket launchers and particle beams have no specials of their own.
 Companions.ROTATIONS = {
 	saber1 = {
-		specials = { "saber1hflurry2", "saber1hflurry", "saber1hcombohit3", "saber1hheadhit3", "saber1hhit3" },
-		basic = "saber1hhit1",
+		"saber1hhit2", "saber1hcombohit2", "saberslash2", "saber1hcombohit1",
+		"saber1hcombohit3", "saber1hflurry", "saber1hflurry2", "saber1hhit3",
+		"saber1hheadhit3", "saber1hheadhit2", "saber1hhit1", "saber1hheadhit1",
+		"saberslash1", "saberthrow1", "saberthrow2", "saberthrow3",
 	},
 	saber2 = {
-		specials = { "saber2hfrenzy", "saber2hphantom", "saber2hsweep3", "saber2hbodyhit3", "saber2hhit3" },
-		basic = "saber2hhit1",
+		"saber2hhit2", "saberslash2", "saber2hbodyhit2", "saber2hphantom", "saber2hfrenzy",
+		"saber2hhit3", "saber2hsweep2", "saber2hbodyhit3", "saber2hhit1", "saber2hsweep1",
+		"saber2hsweep3", "saber2hbodyhit1", "saberslash1", "saberthrow1", "saberthrow2",
+		"saberthrow3",
 	},
 	saberpole = {
-		specials = { "saberpolearmdervish2", "saberpolearmspinattack3", "saberpolearmleghit3", "saberpolearmdervish", "saberpolearmhit3" },
-		basic = "saberpolearmhit1",
+		"saberpolearmspinattack3", "saberpolearmhit2", "saberslash2", "saberpolearmleghit2",
+		"saberpolearmdervish", "saberpolearmdervish2", "saberpolearmhit3",
+		"saberpolearmleghit3", "saberpolearmleghit1", "saberpolearmhit1", "saberslash1",
+		"saberthrow1", "saberthrow2", "saberpolearmspinattack2", "saberpolearmspinattack1",
+		"saberthrow3",
 	},
 	unarmed = {
-		specials = { "unarmedlunge2", "unarmedknockdown2", "unarmedspinattack2", "unarmedcombo2", "unarmedhit3" },
-		basic = "unarmedhit1",
+		"unarmedlunge2", "unarmedhit3", "unarmedhit1", "unarmedlunge1", "unarmedbodyhit1",
+		"unarmedheadhit1", "unarmedleghit1", "unarmedhit2", "unarmedspinattack2",
+		"unarmedcombo1", "unarmedspinattack1", "unarmedcombo2", "unarmedblind1",
+		"unarmeddizzy1", "unarmedknockdown2", "unarmedknockdown1", "unarmedstun1",
 	},
 	onehand = {
-		specials = { "melee1hlunge2", "melee1hspinattack2", "melee1hhealthhit2", "melee1hbodyhit3", "melee1hhit3" },
-		basic = "melee1hhit1",
+		"melee1hhit2", "melee1hhit3", "melee1hscatterhit1", "melee1hhit1",
+		"melee1hscatterhit2", "melee1hbodyhit3", "melee1hdizzyhit2", "melee1hhealthhit2",
+		"melee1hblindhit1", "melee1hdizzyhit1", "melee1hlunge1", "melee1hspinattack1",
+		"melee1hbodyhit2", "melee1hlunge2", "melee1hspinattack2", "melee1hblindhit2",
+		"melee1hbodyhit1", "melee1hhealthhit1",
 	},
 	twohand = {
-		specials = { "melee2hlunge2", "melee2harea3", "melee2hsweep2", "melee2hspinattack2", "melee2hheadhit3" },
-		basic = "melee2hhit1",
+		"melee2hhit3", "melee2hheadhit3", "melee2harea2", "melee2hhit2", "melee2hheadhit2",
+		"melee2harea1", "melee2hhit1", "melee2hspinattack1", "melee2harea3",
+		"melee2hspinattack2", "melee2hheadhit1", "melee2hmindhit2", "melee2hsweep1",
+		"melee2hsweep2", "melee2hmindhit1", "melee2hlunge1", "melee2hlunge2",
 	},
 	polearm = {
-		specials = { "polearmlunge2", "polearmarea2", "polearmstun2", "polearmsweep2", "polearmhit3" },
-		basic = "polearmhit1",
+		"polearmhit3", "polearmhit1", "polearmsweep1", "polearmhit2", "polearmleghit1",
+		"polearmarea1", "polearmleghit2", "polearmleghit3", "polearmarea2",
+		"polearmspinattack2", "polearmsweep2", "polearmactionhit2", "polearmstun2",
+		"polearmspinattack1", "polearmstun1", "polearmlunge2", "polearmactionhit1",
+		"polearmlunge1",
 	},
 	pistol = {
-		specials = { "fastblast", "doubletap", "pointblankarea2", "fanshot", "bodyshot3" },
-		basic = "bodyshot1",
+		"bodyshot3", "bodyshot2", "pointblankarea2", "overchargeshot1", "stoppingshot",
+		"fanshot", "pistolmeleedefense2", "bodyshot1", "fastblast", "overchargeshot2",
+		"diveshot", "kipupshot", "rollshot", "pointblanksingle2", "lastditch", "eyeshot",
+		"healthshot2", "pistolmeleedefense1", "disarmingshot2", "doubletap", "bleedingshot",
+		"disarmingshot1", "pointblankarea1", "pointblanksingle1", "torsoshot",
+		"multitargetpistolshot", "suppressionfire1", "lowblow", "healthshot1", "panicshot",
 	},
 	carbine = {
-		specials = { "fullautoarea2", "knockdownfire", "wildshot2", "scattershot2", "burstshot2" },
-		basic = "actionshot1",
+		"cripplingshot", "scattershot2", "fullautosingle2", "overchargeshot1", "burstshot1",
+		"burstshot2", "underhandshot", "overchargeshot2", "suppressionfire2", "scattershot1",
+		"wildshot2", "fullautoarea2", "fullautosingle1", "pointblankarea1",
+		"pointblanksingle1", "confusionshot", "chargeshot2", "knockdownfire", "sprayshot",
+		"wildshot1", "actionshot2", "chargeshot1", "legshot2", "legshot3", "fullautoarea1",
+		"suppressionfire1", "actionshot1", "legshot1",
 	},
 	rifle = {
-		specials = { "snipershot", "surpriseshot", "headshot3", "flurryshot2", "strafeshot2" },
-		basic = "strafeshot1",
+		"strafeshot2", "overchargeshot1", "flushingshot2", "startleshot2", "overchargeshot2",
+		"headshot2", "headshot3", "mindshot1", "mindshot2", "pointblankarea1",
+		"pointblanksingle1", "concealshot", "flurryshot2", "surpriseshot", "flurryshot1",
+		"flushingshot1", "startleshot1", "strafeshot1", "headshot1", "suppressionfire1",
 	},
 	heavy_acid = {
-		specials = { "fireacidcone2", "fireacidsingle2", "fireacidcone1" },
-		basic = "fireacidsingle1",
+		"fireacidsingle2", "fireacidcone2", "fireacidcone1", "fireacidsingle1",
 	},
 	heavy_lightning = {
-		specials = { "firelightningcone2", "firelightningsingle2", "firelightningcone1" },
-		basic = "firelightningsingle1",
+		"firelightningsingle2", "firelightningcone2", "firelightningcone1",
+		"firelightningsingle1",
 	},
 	heavy_flame = {
-		specials = { "flamecone2", "flamesingle2", "flamecone1" },
-		basic = "flamesingle1",
+		"flamesingle2", "flamecone2", "flamecone1", "flamesingle1",
 	},
-	heavy_particle = { specials = {}, basic = "attack" },
-	heavy_rocket = { specials = {}, basic = "attack" },
-	heavy = { specials = {}, basic = "attack" },
-	unknown = { specials = {}, basic = "attack" },
+	heavy_particle = {},
+	heavy_rocket = {},
+	heavy = {},
+	unknown = {},
+}
+
+-- Offensive Force powers, strongest first. They work with any weapon or
+-- none, cost Force rather than HAM, and reach further than a saber.
+Companions.FORCE_ATTACKS = {
+	"forcelightningsingle2", "forcelightningcone2", "mindblast2", "forcechoke",
+	"forcelightningsingle1", "forcelightningcone1", "mindblast1",
 }
 
 -- Heal commands the character may actually have, best first. The controller
@@ -262,18 +269,31 @@ function Companions.band(a, b)
 	return result
 end
 
-function Companions.hasAny(hasSkill, list)
-	if type(hasSkill) ~= "function" then return false end
+function Companions.hasAny(has, list)
+	if type(has) ~= "function" then return false end
 	for _, name in ipairs(list) do
-		if hasSkill(name) then return true end
+		if has(name) then return true end
 	end
 	return false
 end
 
-function Companions.chooseProfile(hasSkill)
-	if Companions.hasAny(hasSkill, Companions.COMBAT_SKILLS) then return "combat" end
-	if Companions.hasAny(hasSkill, Companions.ENTERTAINER_SKILLS) then return "entertainer" end
-	if Companions.hasAny(hasSkill, Companions.DOCTOR_SKILLS) then return "doctor" end
+-- The profile follows what the character holds, because certifications
+-- already decide what it can equip: a weapon makes it a fighter, an
+-- instrument a musician. Empty hands fall back to what it can do bare:
+-- unarmed specials or Force attacks, then dances, then heals.
+-- Heals run in every profile; the profile only sets the opening stance and
+-- the radial entries.
+function Companions.chooseProfile(held, hasAbility)
+	held = type(held) == "string" and held:lower() or ""
+	if held:find("^object/weapon/") then return "combat" end
+	if held:find("/instrument/", 1, true) then return "entertainer" end
+	if type(hasAbility) ~= "function" then return "idle" end
+	if Companions.hasAny(hasAbility, Companions.ROTATIONS.unarmed) or Companions.hasAny(hasAbility, Companions.FORCE_ATTACKS) then
+		return "combat"
+	end
+	local dance, _ = Companions.choosePerformance(hasAbility)
+	if dance ~= nil then return "entertainer" end
+	if Companions.hasAny(hasAbility, Companions.HEALS) then return "support" end
 	return "idle"
 end
 
@@ -310,27 +330,33 @@ function Companions.fightingRange(classKey, ideal)
 	return Companions.RANGE[classKey] or Companions.RANGE.unknown
 end
 
+-- The controller fires the first command in the list that the server
+-- accepts, so the list is a priority order: the best special the character
+-- can afford right now, falling back to the plain attack when none is.
+-- A character with Force attacks keeps the last slot for the best of them,
+-- so a Jedi still uses one when its saber specials are refused; with no
+-- weapon specials at all, Force attacks fill the whole list.
 function Companions.buildRotation(classKey, hasAbility)
 	if type(hasAbility) ~= "function" then hasAbility = function() return false end end
-	local row = Companions.ROTATIONS[classKey] or Companions.ROTATIONS.unknown
+	local specials = Companions.ROTATIONS[classKey] or Companions.ROTATIONS.unknown
+	local force = {}
+	for _, name in ipairs(Companions.FORCE_ATTACKS) do
+		if hasAbility(name) then table.insert(force, name) end
+	end
 	local rotation = {}
-	local limit = Companions.MAX_ROTATION - 1
-	for _, name in ipairs(row.specials) do
+	local limit = Companions.MAX_ROTATION
+	if #force > 0 then limit = limit - 1 end
+	for _, name in ipairs(specials) do
 		if #rotation >= limit then break end
 		if hasAbility(name) then
 			table.insert(rotation, { name = name, minIntervalMs = Companions.MIN_INTERVAL_MS })
 		end
 	end
-	if row.basic ~= nil and hasAbility(row.basic) then
-		local seen = false
-		for _, step in ipairs(rotation) do
-			if step.name == row.basic then seen = true break end
-		end
-		if not seen then
-			table.insert(rotation, { name = row.basic, minIntervalMs = Companions.MIN_INTERVAL_MS })
-		end
+	for _, name in ipairs(force) do
+		if #rotation >= Companions.MAX_ROTATION then break end
+		table.insert(rotation, { name = name, minIntervalMs = Companions.MIN_INTERVAL_MS })
 	end
-	if #rotation == 0 and hasAbility("attack") and row.basic ~= "attack" then
+	if #rotation == 0 and hasAbility("attack") then
 		table.insert(rotation, { name = "attack", minIntervalMs = Companions.MIN_INTERVAL_MS })
 	end
 	return rotation
@@ -402,8 +428,10 @@ function Companions.abilityOf(pCreature)
 	return fn
 end
 
+-- Returns the weapon class, the range to fight at, and the template of what
+-- is held in the right hand ("" when the hand is empty).
 function Companions.weaponOf(pCreature)
-	local weaponType, template, ideal = nil, "", nil
+	local weaponType, template, ideal, held = nil, "", nil, ""
 	if pCreature ~= nil and type(CreatureObject) == "function" then
 		local okCreature, creature = pcall(CreatureObject, pCreature)
 		if okCreature and creature ~= nil then
@@ -413,19 +441,23 @@ function Companions.weaponOf(pCreature)
 			end
 			-- The weapon in hand is in the hold_r slot. default_weapon is the bare
 			-- fists every creature carries, and its range is not the range to fight at.
-			local pWeapon = nil
+			local pWeapon, inHand = nil, false
 			if creature.getSlottedObject ~= nil then
 				for _, slot in ipairs({ "hold_r", "default_weapon" }) do
 					local ok, value = pcall(function() return creature:getSlottedObject(slot) end)
 					if ok and value ~= nil then
 						pWeapon = value
+						inHand = slot == "hold_r"
 						break
 					end
 				end
 			end
 			if pWeapon ~= nil and type(SceneObject) == "function" then
 				local ok, value = pcall(function() return SceneObject(pWeapon):getTemplateObjectPath() end)
-				if ok and type(value) == "string" then template = value end
+				if ok and type(value) == "string" then
+					template = value
+					if inHand then held = value end
+				end
 			end
 			if pWeapon ~= nil and type(LuaWeaponObject) == "function" then
 				local ok, value = pcall(function()
@@ -438,7 +470,7 @@ function Companions.weaponOf(pCreature)
 		end
 	end
 	local classKey = Companions.weaponClass(weaponType, template)
-	return classKey, Companions.fightingRange(classKey, ideal)
+	return classKey, Companions.fightingRange(classKey, ideal), held
 end
 
 function Companions.readCharacter(pCreature)
@@ -446,13 +478,9 @@ function Companions.readCharacter(pCreature)
 	if creature == nil or creature.hasSkill == nil then return nil end
 	local probed, _ = pcall(function() return creature:hasSkill("social_language_basic_speak") end)
 	if not probed then return nil end
-	local function hasSkill(name)
-		local ok, result = pcall(function() return creature:hasSkill(name) end)
-		return ok and result == true
-	end
-	local profile = Companions.chooseProfile(hasSkill)
 	local hasAbility = Companions.abilityOf(pCreature) or function() return false end
-	local classKey, range = Companions.weaponOf(pCreature)
+	local classKey, range, held = Companions.weaponOf(pCreature)
+	local profile = Companions.chooseProfile(held, hasAbility)
 	local rotation = Companions.buildRotation(classKey, hasAbility)
 	local heals = Companions.buildHeals(hasAbility)
 	local dance, music = Companions.choosePerformance(hasAbility)
@@ -695,6 +723,11 @@ function Companions:runMenuAction(pPlayer, pCompanion, option)
 		if ok and type(value) == "string" and value ~= "" then name = value end
 	end
 	local action = option.action
+	-- The rotation follows the weapon in hand. Re-read it whenever the owner
+	-- gives an order, so a companion handed a new weapon uses it at once.
+	if action == "follow" or action == "stay" or action == "assist" or action == "passive" then
+		self.applySettings(pCompanion, "refresh")
+	end
 	if action == "follow" or action == "stay" then
 		local fn = self.binding("setCompanionMode")
 		if fn ~= nil then pcall(fn, pCompanion, action) end
