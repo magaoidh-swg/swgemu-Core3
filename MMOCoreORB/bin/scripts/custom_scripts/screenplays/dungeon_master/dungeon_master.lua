@@ -1152,7 +1152,10 @@ function DungeonMaster:_kill(spec)
 			return {ok = false, error = "not_available", binding = "dmKill", action = "kill", id = info.id}
 		end
 		if not flag(spec.dry) then
-			dmKill(pointer)
+			local done, why = dmKill(pointer)
+			if done == false then
+				return {ok = false, error = why or "refused", binding = "dmKill", action = "kill", id = info.id}
+			end
 		end
 		audit("kill", {id = info.id, method = "dmKill", dry = flag(spec.dry)})
 		return {ok = true, action = "kill", id = info.id, method = "dmKill", dry = flag(spec.dry) or nil}
@@ -1181,7 +1184,10 @@ function DungeonMaster:_revive(spec)
 	if flag(spec.dry) then
 		return {ok = true, dry = true, action = "revive", id = info.id, method = "dmRevive"}
 	end
-	dmRevive(pointer)
+	local done, why = dmRevive(pointer)
+	if done == false then
+		return {ok = false, error = why or "refused", binding = "dmRevive", action = "revive", id = info.id}
+	end
 	audit("revive", {id = info.id, method = "dmRevive"})
 	return {ok = true, action = "revive", id = info.id, method = "dmRevive"}
 end
@@ -1199,10 +1205,13 @@ function DungeonMaster:_buff(spec, binding)
 	if type(_G[binding]) ~= "function" then
 		return {ok = false, error = "not_available", binding = binding, action = binding == "dmRemoveBuff" and "clearBuff" or "buff", id = info.id}
 	end
-	if not flag(spec.dry) then
-		_G[binding](pointer, name)
-	end
 	local action = binding == "dmRemoveBuff" and "clearBuff" or "buff"
+	if not flag(spec.dry) then
+		local done, why = _G[binding](pointer, name)
+		if done == false then
+			return {ok = false, error = why or "refused", binding = binding, action = action, id = info.id, name = name}
+		end
+	end
 	audit(action, {id = info.id, name = name, binding = binding, dry = flag(spec.dry)})
 	return {ok = true, action = action, id = info.id, name = name, method = binding, dry = flag(spec.dry) or nil}
 end
@@ -1272,6 +1281,10 @@ function DungeonMaster:_tell(spec)
 			return {ok = true, action = "tell", name = name, delivered = "system", dry = flag(spec.dry) or nil}
 		end
 	end
+	-- Mail to a name nobody has would report success; check the name first.
+	if type(dmPlayerExists) == "function" and not dmPlayerExists(name) then
+		return {ok = false, error = "no_such_player", name = name, action = "tell"}
+	end
 	if type(sendMail) ~= "function" then
 		return {ok = false, error = "player_not_loaded", name = name, action = "tell"}
 	end
@@ -1292,7 +1305,10 @@ function DungeonMaster:_weather(spec)
 		return {ok = false, error = "not_available", binding = "dmSetWeather", action = "weather", zone = zone}
 	end
 	if not flag(spec.dry) then
-		dmSetWeather(zone, weather)
+		local done, why = dmSetWeather(zone, weather)
+		if done == false then
+			return {ok = false, error = why or "refused", binding = "dmSetWeather", action = "weather", zone = zone}
+		end
 	end
 	audit("weather", {zone = zone, weather = weather, dry = flag(spec.dry)})
 	return {ok = true, action = "weather", zone = zone, weather = weather, method = "dmSetWeather", dry = flag(spec.dry) or nil}

@@ -456,6 +456,12 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("forcePeace", forcePeace);
 	luaEngine->registerFunction("forceGroupJoin", forceGroupJoin);
 	luaEngine->registerFunction("forceGroupLeave", forceGroupLeave);
+	luaEngine->registerFunction("dmKill", dmKill);
+	luaEngine->registerFunction("dmRevive", dmRevive);
+	luaEngine->registerFunction("dmApplyBuff", dmApplyBuff);
+	luaEngine->registerFunction("dmRemoveBuff", dmRemoveBuff);
+	luaEngine->registerFunction("dmSetWeather", dmSetWeather);
+	luaEngine->registerFunction("dmPlayerExists", dmPlayerExists);
 	luaEngine->registerFunction("getAccountCharacters", getAccountCharacters);
 	luaEngine->registerFunction("spawnCompanion", spawnCompanion);
 	luaEngine->registerFunction("dismissCompanion", dismissCompanion);

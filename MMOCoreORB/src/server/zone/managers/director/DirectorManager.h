@@ -179,6 +179,13 @@ namespace server {
 		static int getRegion(lua_State* L);
 		static int forcePeace(lua_State* L);
 		static int forceGroupJoin(lua_State* L);
+		// Dungeon master bindings (DungeonMasterBindings.cpp).
+		static int dmKill(lua_State* L);
+		static int dmRevive(lua_State* L);
+		static int dmApplyBuff(lua_State* L);
+		static int dmRemoveBuff(lua_State* L);
+		static int dmSetWeather(lua_State* L);
+		static int dmPlayerExists(lua_State* L);
 		static int forceGroupLeave(lua_State* L);
 		static int getAccountCharacters(lua_State* L);
 		static int spawnCompanion(lua_State* L);

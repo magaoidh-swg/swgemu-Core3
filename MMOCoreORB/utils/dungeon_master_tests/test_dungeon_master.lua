@@ -530,6 +530,12 @@ local boundKill = decode(DungeonMaster:kill({player = "Hero"}))
 check(boundKill.ok == true and boundKill.method == "dmKill", "player kill uses dmKill when it exists")
 check(kills[#kills] == hero, "dmKill received the player")
 dmKill = nil
+function dmKill(pointer)
+	return false, "already_dead"
+end
+local refusedKill = decode(DungeonMaster:kill({player = "Hero"}))
+check(refusedKill.ok == false and refusedKill.error == "already_dead" and refusedKill.binding == "dmKill", "a refused kill reports the binding's reason")
+dmKill = nil
 
 local reviveMissing = decode(DungeonMaster:revive({player = "Hero"}))
 check(reviveMissing.error == "not_available" and reviveMissing.binding == "dmRevive", "revive not available")
@@ -538,6 +544,11 @@ function dmRevive(pointer)
 end
 local revived = decode(DungeonMaster:revive("player=Hero"))
 check(revived.ok == true and revives[#revives] == hero, "revive calls dmRevive")
+dmRevive = nil
+function dmRevive(pointer)
+	return false, "not_in_world"
+end
+check(decode(DungeonMaster:revive("player=Hero")).error == "not_in_world", "a refused revive reports the reason")
 dmRevive = nil
 
 local buffMissing = decode(DungeonMaster:buff({player = "Hero", name = "action"}))
@@ -552,6 +563,11 @@ check(decode(DungeonMaster:buff("player=Hero", "action")).ok == true, "buff call
 check(buffs[#buffs].name == "action", "buff name")
 check(decode(DungeonMaster:clearBuff({player = "Hero", name = "action"})).ok == true, "clearBuff")
 check(buffs[#buffs].op == "remove", "clearBuff calls dmRemoveBuff")
+function dmRemoveBuff(pointer, name)
+	return false, "no_such_buff"
+end
+local noBuff = decode(DungeonMaster:clearBuff({player = "Hero", name = "action"}))
+check(noBuff.ok == false and noBuff.error == "no_such_buff" and noBuff.action == "clearBuff", "a refused clearBuff reports the reason")
 dmApplyBuff = nil
 dmRemoveBuff = nil
 
@@ -578,6 +594,15 @@ check(systems[#systems].text == "look:up", "tell unescapes the colon")
 local mailed = decode(DungeonMaster:tell(offlineName, "later"))
 check(mailed.ok == true and mailed.delivered == "mail", "tell to an offline name uses sendMail")
 check(mails[#mails].recipient == offlineName and mails[#mails].sender == "DungeonMaster", "mail arguments")
+local mailsBefore = #mails
+function dmPlayerExists(name)
+	return name == offlineName
+end
+local nobody = decode(DungeonMaster:tell("Nobodyhere", "hello"))
+check(nobody.ok == false and nobody.error == "no_such_player", "tell to a name nobody has is refused")
+check(#mails == mailsBefore, "no mail to a name nobody has")
+check(decode(DungeonMaster:tell(offlineName, "again")).delivered == "mail", "tell to an existing offline name still mails")
+dmPlayerExists = nil
 
 local weatherMissing = decode(DungeonMaster:weather("corellia", "storm"))
 check(weatherMissing.error == "not_available" and weatherMissing.binding == "dmSetWeather", "weather not available")
@@ -586,6 +611,10 @@ function dmSetWeather(zone, weather)
 end
 check(decode(DungeonMaster:weather({zone = "corellia", weather = "clear"})).ok == true, "weather calls dmSetWeather")
 check(weathers[#weathers].weather == "clear", "weather arguments")
+function dmSetWeather(zone, weather)
+	return false, "bad_weather"
+end
+check(decode(DungeonMaster:weather("corellia", "storm")).error == "bad_weather", "a refused weather change reports the reason")
 dmSetWeather = nil
 
 local stray = add({creature = true, ai = true, inWorld = true, name = "stray"})
