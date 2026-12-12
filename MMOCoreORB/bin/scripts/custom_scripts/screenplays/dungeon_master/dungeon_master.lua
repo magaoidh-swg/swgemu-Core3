@@ -469,6 +469,25 @@ local function audit(action, fields)
 	logLua(3, "dm " .. json_encode(fields))
 end
 
+-- The height to use outdoors: the given one, or the ground at x, y when it is
+-- left out or "auto". Inside a cell (parent ~= 0) a height is required.
+local function resolve_z(raw, x, y, zoneName, parent)
+	local given = tonumber(raw)
+	if given ~= nil then
+		return given
+	end
+	if (parent or 0) ~= 0 then
+		return nil
+	end
+	if (raw == nil or raw == "" or raw == "auto") and x ~= nil and y ~= nil and zoneName ~= nil and type(getWorldFloor) == "function" then
+		local ok, floor = pcall(getWorldFloor, x, y, zoneName)
+		if ok and type(floor) == "number" then
+			return floor
+		end
+	end
+	return nil
+end
+
 local function scene_of(pointer)
 	if pointer == nil or type(SceneObject) ~= "function" then
 		return nil
@@ -677,7 +696,8 @@ function DungeonMaster:_spawn(spec)
 	end
 	local zone = unescape(spec.zone)
 	local template = unescape(spec.template)
-	if blank(zone) or blank(template) or tonumber(spec.x) == nil or tonumber(spec.z) == nil or tonumber(spec.y) == nil then
+	local spawnZ = resolve_z(spec.z, tonumber(spec.x), tonumber(spec.y), zone, tonumber(spec.parent) or 0)
+	if blank(zone) or blank(template) or tonumber(spec.x) == nil or spawnZ == nil or tonumber(spec.y) == nil then
 		return {ok = false, error = "bad_argument", field = "spawn"}
 	end
 	local payload = {
@@ -686,7 +706,7 @@ function DungeonMaster:_spawn(spec)
 		zone = zone,
 		template = template,
 		x = tonumber(spec.x),
-		z = tonumber(spec.z),
+		z = spawnZ,
 		y = tonumber(spec.y),
 		heading = tonumber(spec.heading) or 0,
 		parent = tonumber(spec.parent) or 0,
@@ -814,14 +834,22 @@ function DungeonMaster:_move(spec)
 		audit("move", {undo = true, id = undo.id, previous = previous, restore = undo.previous, dry = flag(spec.dry)})
 		return {ok = true, action = "move", undo = true, dry = flag(spec.dry) or nil, id = undo.id, previous = previous, restored = undo.previous}
 	end
-	if tonumber(spec.x) == nil or tonumber(spec.z) == nil or tonumber(spec.y) == nil then
+	local moveParent = tonumber(spec.parent) or previous.parent or 0
+	local moveZone = nil
+	local moving = scene_of(pointer)
+	if moving ~= nil and type(moving.getZoneName) == "function" then
+		local okZone, name = pcall(function() return moving:getZoneName() end)
+		if okZone then moveZone = name end
+	end
+	local moveZ = resolve_z(spec.z, tonumber(spec.x), tonumber(spec.y), moveZone, moveParent)
+	if tonumber(spec.x) == nil or moveZ == nil or tonumber(spec.y) == nil then
 		return {ok = false, error = "bad_argument", field = "position", action = "move"}
 	end
 	local target = {
 		x = tonumber(spec.x),
-		z = tonumber(spec.z),
+		z = moveZ,
 		y = tonumber(spec.y),
-		parent = tonumber(spec.parent) or previous.parent or 0,
+		parent = moveParent,
 	}
 	if flag(spec.dry) then
 		audit("move", {dry = true, id = info.id, previous = previous, target = target})
@@ -933,13 +961,22 @@ function DungeonMaster:_attack(spec)
 	if flag(spec.dry) then
 		return {ok = true, dry = true, action = "attack", id = info.id, target = pointer_id(target)}
 	end
+	local creature = creature_of(pointer)
 	if is_ai(pointer) then
+		-- setDefender alone marks the target without starting a fight; Core3's
+		-- screenplays start one with engageCombat.
 		local agent = agent_of(pointer)
-		agent:setDefender(target)
+		if agent ~= nil then
+			agent:setDefender(target)
+		end
+		if creature ~= nil and type(creature.engageCombat) == "function" then
+			creature:engageCombat(target)
+			audit("attack", {id = info.id, target = pointer_id(target), method = "engageCombat"})
+			return {ok = true, action = "attack", id = info.id, target = pointer_id(target), method = "engageCombat"}
+		end
 		audit("attack", {id = info.id, target = pointer_id(target), method = "setDefender"})
 		return {ok = true, action = "attack", id = info.id, target = pointer_id(target), method = "setDefender"}
 	end
-	local creature = creature_of(pointer)
 	if creature == nil or type(creature.engageCombat) ~= "function" then
 		return {ok = false, error = "not_available", binding = "engageCombat", action = "attack"}
 	end

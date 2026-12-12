@@ -48,12 +48,12 @@ Native calls pass a table: `DungeonMaster:spawn({zone = "corellia", template = "
 
 | Console function | String arguments after the name |
 |---|---|
-| `spawn` | kind (`mobile` or `object`), zone, template, x, z, y, heading, parent, tag, event, respawn |
+| `spawn` | kind (`mobile` or `object`), zone, template, x, z, y, heading, parent, tag, event, respawn. Outdoors (parent 0) z may be empty or `auto`: the ground at x, y. In a cell, z is required |
 | `despawn` | ref, database (`1`/`true`), destructive (`1`/`true`) |
-| `move` | ref, x, z, y, parent, dry, undo |
+| `move` | ref, x, z, y, parent, dry, undo. z as for `spawn` |
 | `follow` | ref, target |
 | `patrol` | ref, points as `x,z,y;x,z,y` |
-| `attack` | ref, target |
+| `attack` | ref, target. An NPC is set on the target and starts combat (`engageCombat`, as Core3 screenplays do) |
 | `say` | ref, text |
 | `give` | ref, template or `credits=N`, item tag |
 | `take` | ref, template or `credits=N` |
@@ -168,7 +168,7 @@ binding still gets `not_available`.
 | Power | Global | Notes |
 |---|---|---|
 | Kill a player | `dmKill(player)` | The admin `/killPlayer` path, the player as its own attacker. NPCs use `CreatureObject:inflictDamage(self, 0, 9999999, 1)`. Refuses `already_dead`. |
-| Revive | `dmRevive(creature)` | What `/gmrevive` does for one target: full HAM, no wounds or DoTs, standing, clone window closed. |
+| Revive | `dmRevive(creature)` | What `/gmrevive` does for one player: full HAM, no wounds or DoTs, standing, clone window closed. An NPC is refused `players_only`; spawn it again instead. |
 | Buff | `dmApplyBuff(creature, name)` | `name` is `<stat>[=<amount>][@<seconds>]`: a HAM attribute (`health`, `strength`, `constitution`, `action`, `quickness`, `stamina`, `mind`, `focus`, `willpower`) or a skill mod. Amount 250 and 1800 s by default. Applying the same stat again replaces it. |
 | Clear a buff | `dmRemoveBuff(creature, name)` | The same stat as the buff; `no_such_buff` when there is none. |
 | Weather | `dmSetWeather(zone, weather)` | `0` (clear) to `4` holds that weather and stops the planet's own changes; `auto` hands it back. Players see it within 3 s. |

@@ -173,6 +173,10 @@ int DirectorManager::dmRevive(lua_State* L) {
 	if (patient == nullptr)
 		return pushResult(L, false, "not_a_creature");
 
+	// An NPC corpse cannot be brought back; spawn it again instead.
+	if (!patient->isPlayerCreature())
+		return pushResult(L, false, "players_only");
+
 	if (patient->getZone() == nullptr)
 		return pushResult(L, false, "not_in_world");
 
