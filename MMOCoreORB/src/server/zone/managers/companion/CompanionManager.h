@@ -10,6 +10,7 @@
 #include "server/zone/Zone.h"
 #include "server/zone/objects/scene/WorldCoordinates.h"
 #include "CompanionControlTask.h"
+#include "server/zone/objects/intangible/VehicleControlDevice.h"
 
 struct lua_State;
 
@@ -140,7 +141,9 @@ private:
 	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
 	int assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
-	bool rideVehiclesEnabled();
+	bool immersiveMounts();
+	VehicleControlDevice* createLoaner(CreatureObject* companion);
+	void destroyLoaners(CreatureObject* companion);
 	bool mountVehicle(CreatureObject* companion);
 	void storeVehicle(CreatureObject* companion);
 	void storeStrayVehicles(CreatureObject* companion);
