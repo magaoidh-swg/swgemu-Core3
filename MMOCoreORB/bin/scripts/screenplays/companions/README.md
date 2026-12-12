@@ -74,8 +74,22 @@ one Companion entry (radial id 68) for its owner only, checked with
 `getCompanionOwner`. Children use ids 69 to 77. Follow, Stay, and Dismiss
 are always there while the companion is up. Combat adds Assist and Passive.
 An entertainer adds Dance, Play music, and Stop performing for what that
-character can perform. While `getCompanionState` says `dead`, the radial is
-Revive and Dismiss only. Revive calls `reviveCompanion(owner, companion)`.
+character can perform. Open inventory (id 77) calls
+`openCompanionInventory(owner, companion)`, which opens the companion's
+inventory window on the owner's client within 16 m; the server then lets
+that owner, and only that owner, move items in and out. Equipment is not
+opened. While `getCompanionState` says `dead`, the radial is Revive and
+Dismiss only. Revive calls `reviveCompanion(owner, companion)`.
+
+### Pets
+
+Nothing in this file: the controller handles them. A companion with
+Creature Handler calls the highest-level adult creature pet on its datapad
+that its `tame_level`, `keep_creature` and `tame_aggro` allow, when it is
+called and when it comes back after its owner dismounts. The call is a
+normal pet call (15 s outside cities and camps, cancelled by combat). Its
+pets are ordered onto whatever the companion attacks, and follow it
+otherwise. Dismiss stores them.
 
 ## Training at a profession trainer
 

@@ -27,7 +27,8 @@ with no client connection and drives it:
 - follow or stay, join the owner's group, assist (only while the owner is fighting) or
   passive;
 - a rotation of special attacks, healing, and entertainer performances;
-- trade with its owner only;
+- trade with its owner only, and its inventory opens for its owner from its radial;
+- a Creature Handler calls its best creature pet, which fights what the companion fights;
 - put away when the owner mounts and returned on dismount;
 - death without cloning, revived by the owner;
 - dismissed and saved when the owner logs out, disconnects or changes planet.
@@ -36,21 +37,25 @@ Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3).
 
 Lua: `getAccountCharacters`, `spawnCompanion`, `dismissCompanion`, `getCompanions`,
 `getCompanionOwner`, `getCompanionState`, `setCompanionMode`, `setCompanionStance`,
-`setCompanionRotation`, `setCompanionHeals`, `companionPerform`, `reviveCompanion`.
+`setCompanionRotation`, `setCompanionHeals`, `companionPerform`, `reviveCompanion`,
+`openCompanionInventory`.
 
 Small guards outside the manager: `PlayerObjectImplementation.cpp`,
 `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`,
 `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, the zone components
-and `ServerCore.cpp`.
+and `ServerCore.cpp`. `ContainerComponent::checkContainerPermission` lets the owner open
+and move items in and out of a called companion's inventory.
 
 **Companion screenplay** (`MMOCoreORB/bin/scripts/screenplays/companions/`,
 `MMOCoreORB/bin/scripts/screenplays/trainers/trainerConvHandler.lua`).
 
 - Datapad entry for every other character of the account: Call, Dismiss.
 - Radial on the companion, for its owner: Follow, Stay, Dismiss; Assist and Passive for
-  combat professions; Dance, Play music and Stop performing for entertainers; Revive
-  when it is down.
-- Rotation and heal list are built from the character's abilities and equipped weapon.
+  combat professions; Dance, Play music and Stop performing for entertainers; Open
+  inventory; Revive when it is down.
+- The profile follows the item in hand (weapon: combat, instrument: entertainer). The
+  rotation lists every special of the weapon line, ranked by damage per time, plus
+  Force attacks; the heal list comes from the character's abilities.
 - Profession trainers offer "Train <name>" for a called companion in the player's group.
 
 **Screenplay entries on a player's radial**
