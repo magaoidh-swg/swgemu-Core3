@@ -2580,7 +2580,7 @@ void CompanionManager::notifyExperience(CreatureObject* companion, const String&
 		return;
 
 	SkillManager* skillManager = SkillManager::instance();
-	SkillList* skills = companion->getSkillList();
+	const SkillList* skills = companion->getSkillList();
 
 	if (skillManager == nullptr || skills == nullptr)
 		return;
