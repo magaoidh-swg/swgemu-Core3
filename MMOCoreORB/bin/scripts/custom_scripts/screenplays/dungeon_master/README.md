@@ -160,16 +160,19 @@ rule applies to a database delete.
 All other engine functions stay reachable. The module does not `require` or
 reference companions or any other game system.
 
-Powers whose binding is not on this branch yet check `type(fn) == "function"`
-and otherwise return `not_available`:
+Kill, revive, buff, weather and the tell check use bindings from
+`managers/director/DungeonMasterBindings.cpp`. Each returns `true`, or `false`
+and a reason, which the module passes back as `error`. A server without a
+binding still gets `not_available`.
 
-| Power | Future global | What exists today |
+| Power | Global | Notes |
 |---|---|---|
-| Kill a player | `dmKill` | Not called. Killing an NPC uses `CreatureObject:inflictDamage(self, 0, 9999999, 1)` (destroy flag 1). |
-| Revive | `dmRevive` | `not_available` |
-| Buff | `dmApplyBuff` | `not_available` |
-| Clear a buff | `dmRemoveBuff` | `not_available` |
-| Weather | `dmSetWeather` | `not_available` |
+| Kill a player | `dmKill(player)` | The admin `/killPlayer` path, the player as its own attacker. NPCs use `CreatureObject:inflictDamage(self, 0, 9999999, 1)`. Refuses `already_dead`. |
+| Revive | `dmRevive(creature)` | What `/gmrevive` does for one target: full HAM, no wounds or DoTs, standing, clone window closed. |
+| Buff | `dmApplyBuff(creature, name)` | `name` is `<stat>[=<amount>][@<seconds>]`: a HAM attribute (`health`, `strength`, `constitution`, `action`, `quickness`, `stamina`, `mind`, `focus`, `willpower`) or a skill mod. Amount 250 and 1800 s by default. Applying the same stat again replaces it. |
+| Clear a buff | `dmRemoveBuff(creature, name)` | The same stat as the buff; `no_such_buff` when there is none. |
+| Weather | `dmSetWeather(zone, weather)` | `0` (clear) to `4` holds that weather and stops the planet's own changes; `auto` hands it back. Players see it within 3 s. |
+| Tell check | `dmPlayerExists(name)` | `tell` refuses `no_such_player` instead of mailing a name nobody has. |
 
 Group uses `forceGroupJoin(leader, member)` and `forceGroupLeave(member)`.
 Both players must be online. Follow sets `AiAgent` movement state 3

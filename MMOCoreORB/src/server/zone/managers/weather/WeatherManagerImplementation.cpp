@@ -327,6 +327,23 @@ void WeatherManagerImplementation::changeWeather(CreatureObject* player, int new
 	}
 }
 
+void WeatherManagerImplementation::setFixedWeather(int newWeather) {
+	Locker weatherManagerLocker(_this.getReferenceUnsafeStaticCast());
+
+	weatherEnabled = false;
+
+	if (weatherChangeEvent != nullptr) {
+		if (weatherChangeEvent->isScheduled())
+			weatherChangeEvent->cancel();
+
+		weatherChangeEvent = nullptr;
+	}
+
+	// No weather map: every position gets the base value.
+	currentMap = nullptr;
+	baseWeather = newWeather < 0 ? 0 : (newWeather > 4 ? 4 : newWeather);
+}
+
 void WeatherManagerImplementation::printInfo(CreatureObject* player) {
 
 	if(currentMap == nullptr) {
