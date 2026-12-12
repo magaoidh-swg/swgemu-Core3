@@ -97,12 +97,16 @@ Used to issue gear with exact stats.
   real character with that name still gets its tells.
   - Staff get "sent", or "offline" when the agent has not polled within `ConnectedSeconds`.
   - Everyone else gets "no person by that name".
-- **Name reserved:** new characters cannot take it.
+- **Name reserved:** new characters, renames and pets cannot take it.
 - **REST API** (needs `ENABLE_REST_SERVER`):
-  - `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>` is a long poll, at most 25 s and two
-    waiting requests. It drops messages up to `after` and keeps at most 200.
-  - `POST /v1/chat/agent/reply/ {to, body}` sends up to 4000 characters as tells of at
-    most 240 from that name. It answers `delivered: false` when the character is offline.
+  - `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>` is a long poll of at most 25 s.
+    - It drops messages up to `after` and keeps at most 200.
+    - A newer poll ends an older one's wait.
+    - An `after` the server never issued, as after a restart, counts as 0.
+  - `POST /v1/chat/agent/reply/ {to, body}` sends the UTF-8 body as tells from that name.
+    - Short lines are packed together and long ones cut at spaces, into tells of at most 240.
+    - A body that needs more than 16 tells is refused and nothing is sent.
+    - It answers `delivered: false` when the character is offline.
 - **The agent's side** is the `swg-chat` channel in `magaoidh-swg/openclaw-swg`.
 
 **Group join without an invite** (`managers/director/DirectorManager.cpp`). Lua
