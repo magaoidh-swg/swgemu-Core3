@@ -18,6 +18,7 @@
 #include "server/zone/managers/group/GroupManager.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/skill/SkillManager.h"
 #include "server/zone/managers/skill/SkillModManager.h"
 #include "server/zone/objects/cell/CellObject.h"
 #include "server/zone/objects/creature/CreatureObject.h"
@@ -2567,6 +2568,80 @@ void CompanionManager::handleOwnerSpeech(CreatureObject* owner, const String& te
 
 	if (obeyed > 0)
 		owner->sendSystemMessage((obeyed == 1 ? String("Your companion is ") : String("Your companions are ")) + order.said + ".");
+}
+
+void CompanionManager::notifyExperience(CreatureObject* companion, const String& xpType) {
+	if (companion == nullptr || xpType.isEmpty())
+		return;
+
+	uint64 ownerOid = getOwnerOid(companion->getObjectID());
+
+	if (ownerOid == 0)
+		return;
+
+	SkillManager* skillManager = SkillManager::instance();
+	SkillList* skills = companion->getSkillList();
+
+	if (skillManager == nullptr || skills == nullptr)
+		return;
+
+	// Boxes of the professions the companion has started that use this
+	// experience: their parent is the profession, which lists every box.
+	SortedVector<String> professions;
+	Vector<String> ready;
+
+	for (int i = 0; i < skills->size(); ++i) {
+		Skill* owned = skills->get(i);
+		Skill* profession = owned != nullptr ? owned->getParent() : nullptr;
+
+		if (profession == nullptr || professions.contains(profession->getSkillName()))
+			continue;
+
+		professions.put(profession->getSkillName());
+
+		for (int c = 0; c < profession->getTotalChildren(); ++c) {
+			const Skill* box = profession->getChildNode(c);
+
+			if (box == nullptr || box->getXpType() != xpType || box->getXpCost() <= 0)
+				continue;
+
+			if (skillManager->canLearnSkill(box->getSkillName(), companion, false))
+				ready.add(box->getSkillName());
+		}
+	}
+
+	if (ready.size() == 0)
+		return;
+
+	Vector<String> announce;
+
+	{
+		Locker guard(&mutex);
+		auto record = findRecord(companion->getObjectID());
+
+		if (record == nullptr)
+			return;
+
+		for (int i = 0; i < ready.size(); ++i) {
+			if (!record->trainReady.contains(ready.get(i))) {
+				record->trainReady.put(ready.get(i));
+				announce.add(ready.get(i));
+			}
+		}
+	}
+
+	auto zoneServer = ServerCore::getZoneServer();
+	Reference<CreatureObject*> owner = zoneServer != nullptr ? zoneServer->getObject(ownerOid).castTo<CreatureObject*>() : nullptr;
+
+	if (owner == nullptr || !owner->isOnline())
+		return;
+
+	// sendSystemMessage only queues a packet; the owner is not locked here, as the
+	// companion is.
+	for (int i = 0; i < announce.size(); ++i) {
+		owner->sendSystemMessage(companion->getFirstName() + " has the experience to train " + announce.get(i)
+				+ ". Talk to a trainer with " + companion->getFirstName() + " in your group.");
+	}
 }
 
 uint64 CompanionManager::getOwnerOid(uint64 companionOid) {

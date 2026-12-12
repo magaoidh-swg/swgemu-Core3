@@ -51,6 +51,9 @@ public:
 	// Ticks until a refused pet call is tried again (the first call is on spawn).
 	int petCallWait = 300;
 	Vector<Reference<CompanionAction*> > actions;
+	// Skill boxes the owner has been told this companion can train, so each is
+	// announced once per call.
+	SortedVector<String> trainReady;
 	// "Buff me" from the owner: ownerbuff actions run until this time. Starts at
 	// the epoch, so nothing runs before the owner asks.
 	Time ownerBuffUntil{(uint32)0};
@@ -107,6 +110,10 @@ public:
 	// The owner said something aloud. A pet's voice word (follow, stay, attack,
 	// guard, ...) is an order to the owner's companions within speaking range.
 	void handleOwnerSpeech(CreatureObject* owner, const String& text);
+
+	// The companion gained experience of this type (PlayerManager::awardExperience,
+	// companion locked). Tells the owner about each box it can now train.
+	void notifyExperience(CreatureObject* companion, const String& xpType);
 
 	bool prepareCompanionTrade(CreatureObject* trader, CreatureObject* target);
 	void acceptCompanionTrade(CreatureObject* trader);
