@@ -468,6 +468,7 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("companionPerform", companionPerform);
 	luaEngine->registerFunction("getCompanionState", getCompanionState);
 	luaEngine->registerFunction("reviveCompanion", reviveCompanion);
+	luaEngine->registerFunction("openCompanionInventory", openCompanionInventory);
 	luaEngine->registerFunction("readSharedMemory", readSharedMemory);
 	luaEngine->registerFunction("writeSharedMemory", writeSharedMemory);
 	luaEngine->registerFunction("deleteSharedMemory", deleteSharedMemory);

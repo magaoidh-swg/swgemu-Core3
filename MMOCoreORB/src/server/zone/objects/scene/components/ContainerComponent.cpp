@@ -10,6 +10,7 @@
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/objects/player/sessions/SlicingSession.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* object, int containmentType, String& errorDescription) const {
 	if (sceneObject == object) {
@@ -177,6 +178,19 @@ bool ContainerComponent::checkContainerPermission(SceneObject* sceneObject, Crea
 	}
 
 	ManagedReference<SceneObject*> parent = sceneObject->getParent().get();
+
+	// A called companion's owner may open its inventory and move items in and
+	// out. Bags inside inherit this. Only the inventory: equipment stays closed.
+	if ((permission == ContainerPermissions::OPEN || permission == ContainerPermissions::MOVEIN || permission == ContainerPermissions::MOVEOUT)
+		&& parent != nullptr && parent->isPlayerCreature() && parent->getSlottedObject("inventory") == sceneObject) {
+		CreatureObject* holder = parent->asCreatureObject();
+		PlayerObject* holderGhost = holder != nullptr ? holder->getPlayerObject() : nullptr;
+
+		if (holderGhost != nullptr && holderGhost->isServerControlled()
+			&& CompanionManager::instance()->getOwnerOid(holder->getObjectID()) == creature->getObjectID()) {
+			return true;
+		}
+	}
 
 	if (permission != ContainerPermissions::MOVECONTAINER && permissions->hasInheritPermissionsFromParent() && parent != nullptr && parent != sceneObject) {
 		return parent->checkContainerPermission(creature, permission);

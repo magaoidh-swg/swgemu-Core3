@@ -78,6 +78,9 @@ public:
 
 	void handleDeath(CreatureObject* player, TangibleObject* attacker);
 
+	// The owner of a called companion, or 0 when the character is not one.
+	uint64 getOwnerOid(uint64 companionOid);
+
 	bool prepareCompanionTrade(CreatureObject* trader, CreatureObject* target);
 	void acceptCompanionTrade(CreatureObject* trader);
 	void verifyCompanionTrade(CreatureObject* trader);
@@ -123,6 +126,7 @@ public:
 	static int luaCompanionPerform(lua_State* L);
 	static int luaGetCompanionState(lua_State* L);
 	static int luaReviveCompanion(lua_State* L);
+	static int luaOpenCompanionInventory(lua_State* L);
 };
 
 #endif /* COMPANIONMANAGER_H_ */

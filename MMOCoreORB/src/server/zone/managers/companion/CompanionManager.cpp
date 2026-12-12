@@ -40,6 +40,8 @@ namespace {
 	const float kReviveDistance = 5.f;
 	const int kRevivePercent = 35;
 	const float kDefaultRange = 10.f;
+	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
+	const float kInventoryDistance = 16.f;
 
 	CreatureObject* creatureArgument(lua_State* L, int index) {
 		if (!lua_islightuserdata(L, index))
@@ -2157,6 +2159,72 @@ int CompanionManager::luaReviveCompanion(lua_State* L) {
 	lua_pushboolean(L, !companion->isDead());
 
 	return 1;
+}
+
+uint64 CompanionManager::getOwnerOid(uint64 companionOid) {
+	Locker guard(&mutex);
+	auto record = findRecord(companionOid);
+
+	return record != nullptr && !record->stowed ? record->ownerOid : 0;
+}
+
+// openCompanionInventory(owner, companion): opens the companion's inventory
+// window on the owner's client, the way /snoop and a droid storage module do.
+// ContainerComponent lets the owner move items in and out once it is open.
+// Returns true, or false and a reason.
+int CompanionManager::luaOpenCompanionInventory(lua_State* L) {
+	CreatureObject* owner = lua_gettop(L) >= 1 ? creatureArgument(L, 1) : nullptr;
+	CreatureObject* companion = lua_gettop(L) >= 2 ? creatureArgument(L, 2) : nullptr;
+
+	auto refuse = [L](const char* reason) {
+		lua_pushboolean(L, false);
+		lua_pushstring(L, reason);
+		return 2;
+	};
+
+	if (owner == nullptr || companion == nullptr || owner == companion)
+		return refuse("Could not open that inventory.");
+
+	if (CompanionManager::instance()->getOwnerOid(companion->getObjectID()) != owner->getObjectID())
+		return refuse("That is not your companion.");
+
+	if (owner->getClient() == nullptr)
+		return refuse("Could not open that inventory.");
+
+	if (owner->getWorldPosition().distanceTo(companion->getWorldPosition()) > kInventoryDistance)
+		return refuse("You are too far away.");
+
+	// The droid storage radial holds the droid cross-locked with the player.
+	auto open = [&]() {
+		Reference<SceneObject*> inventory = companion->getSlottedObject("inventory");
+
+		if (inventory == nullptr)
+			return false;
+
+		inventory->sendWithoutParentTo(owner);
+		inventory->openContainerTo(owner);
+		return true;
+	};
+
+	bool opened = false;
+
+	if (owner->isLockedByCurrentThread()) {
+		Locker clock(companion, owner);
+		opened = open();
+	} else {
+		Locker lock(companion);
+		opened = open();
+	}
+
+	if (!opened)
+		return refuse("Could not open that inventory.");
+
+	lua_pushboolean(L, true);
+	return 1;
+}
+
+int DirectorManager::openCompanionInventory(lua_State* L) {
+	return CompanionManager::luaOpenCompanionInventory(L);
 }
 
 int DirectorManager::getAccountCharacters(lua_State* L) {
