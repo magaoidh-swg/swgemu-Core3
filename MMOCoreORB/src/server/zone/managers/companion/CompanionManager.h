@@ -124,8 +124,8 @@ public:
 	// guard, ...) is an order to the owner's companions within speaking range.
 	void handleOwnerSpeech(CreatureObject* owner, const String& text);
 
-	// The examine window of a companion's datapad entry: the named character's
-	// state, professions, skill points, pools, weapon, vehicle and pets.
+	// The examine window of a companion's datapad entry: whether it is called,
+	// and its professions.
 	void fillEntryAttributes(AttributeListMessage* alm, CreatureObject* viewer, const String& name);
 
 	// The companion gained experience of this type (PlayerManager::awardExperience,
