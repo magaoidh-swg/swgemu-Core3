@@ -31,6 +31,10 @@ public:
 	bool pathSearched = false;
 	Time lastPathSearch;
 	int healWait = 0;
+	// The target the companion's pets were last ordered onto (0: follow), and
+	// ticks until the order is repeated for a pet that arrived later.
+	uint64 petTargetId = 0;
+	int petOrderWait = 0;
 	// What the last attempt to attack came to: a QueueCommand result, or one of
 	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
 	int lastAttackResult = -1;
@@ -108,6 +112,8 @@ private:
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	void standUp(CreatureObject* companion);
+	void callBestPet(CreatureObject* companion);
+	void orderPets(CreatureObject* companion, CompanionRecord* record, uint64 targetId);
 	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);
 	void abortOpenTrade(CreatureObject* companion);
 

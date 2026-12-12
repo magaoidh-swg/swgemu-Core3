@@ -23,6 +23,11 @@
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/creature/commands/CombatQueueCommand.h"
 #include "server/zone/objects/creature/commands/QueueCommand.h"
+#include "server/zone/managers/creature/PetManager.h"
+#include "server/zone/objects/creature/ai/AiAgent.h"
+#include "server/zone/objects/creature/ai/Creature.h"
+#include "server/zone/objects/intangible/PetControlDevice.h"
+#include "server/zone/objects/intangible/tasks/EnqueuePetCommand.h"
 #include "server/zone/objects/group/GroupObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/objects/player/sessions/TradeSession.h"
@@ -712,10 +717,14 @@ void CompanionManager::restoreStowedCompanions(CreatureObject* owner) {
 			record->generation++;
 			record->moving = false;
 			record->pathFailing = false;
+			// Stowing unloaded the character, which stored its pets.
+			record->petTargetId = 0;
+			record->petOrderWait = 0;
 			startTask(record, companion, owner);
 		}
 
 		tryJoinOwnerGroup(owner, companion);
+		callBestPet(companion);
 	}
 }
 
@@ -868,6 +877,7 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	}
 
 	tryJoinOwnerGroup(owner, companion);
+	callBestPet(companion);
 	outCompanion = companion;
 
 	return "";
@@ -1563,6 +1573,9 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 					record->lastAttackDistance = attackTargetId != 0 ? attackDistance : -1.f;
 				}
+
+				// Pets fight what the companion fights, and follow it otherwise.
+				orderPets(companion, record, stance == "assist" ? attackTargetId : 0);
 			}
 
 			keepRunning = true;
@@ -1580,6 +1593,140 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 	if (active != nullptr && !active->stowed && active->generation == task->generation && !task->isScheduled())
 		task->schedule(kTickMs);
+}
+
+// A Creature Handler companion brings its best creature pet: the highest level
+// adult pet on its datapad that its skills let it call. PetControlDevice::callObject
+// does the rest, with every check and delay a player's call has. Pets whose call
+// would open a window (the pet-fix dialog, the mount growth-arrest dialog) are
+// skipped: nobody is at the companion's keyboard to answer it.
+void CompanionManager::callBestPet(CreatureObject* companion) {
+	if (companion == nullptr)
+		return;
+
+	Reference<CreatureObject*> companionRef = companion;
+
+	Core::getTaskManager()->executeTask([companionRef] () {
+		Locker locker(companionRef);
+
+		auto ghost = companionRef->getPlayerObject();
+
+		if (ghost == nullptr || !ghost->isServerControlled() || companionRef->getZone() == nullptr)
+			return;
+
+		for (int i = 0; i < ghost->getActivePetsSize(); ++i) {
+			ManagedReference<AiAgent*> active = ghost->getActivePet(i);
+
+			if (active != nullptr && active->isCreature())
+				return;
+		}
+
+		Reference<SceneObject*> datapad = companionRef->getSlottedObject("datapad");
+
+		if (datapad == nullptr)
+			return;
+
+		bool handler = companionRef->hasSkill("outdoors_creaturehandler_novice");
+		int levelBudget = handler ? companionRef->getSkillMod("tame_level") : 10;
+		bool aggro = handler && companionRef->getSkillMod("tame_aggro") > 0;
+
+		ManagedReference<PetControlDevice*> best;
+		ManagedReference<Creature*> bestPet;
+
+		for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+			ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+			if (object == nullptr || !object->isPetControlDevice())
+				continue;
+
+			ManagedReference<PetControlDevice*> device = cast<PetControlDevice*>(object.get());
+
+			if (device == nullptr || device->getPetType() != PetManager::CREATUREPET)
+				continue;
+
+			ManagedReference<TangibleObject*> controlled = device->getControlledObject();
+
+			if (controlled == nullptr || !controlled->isCreature())
+				continue;
+
+			ManagedReference<Creature*> pet = cast<Creature*>(controlled.get());
+
+			if (pet == nullptr || pet->getCreatureTemplate() == nullptr || device->getVitality() <= 0)
+				continue;
+
+			int adultLevel = pet->getAdultLevel();
+
+			if (pet->getLevel() < adultLevel || adultLevel > levelBudget || (pet->isVicious() && !aggro))
+				continue;
+
+			if (!device->isValidPet(pet))
+				continue;
+
+			if (bestPet == nullptr || pet->getLevel() > bestPet->getLevel()) {
+				best = device;
+				bestPet = pet;
+			}
+		}
+
+		if (best == nullptr || bestPet == nullptr)
+			return;
+
+		Locker crossLocker(bestPet, companionRef);
+		Locker controlLocker(best);
+
+		best->callObject(companionRef);
+	}, "CompanionCallPetLambda");
+}
+
+// Pets act on the last command on their control device: only ATTACK and GUARD
+// fight. Chat sets it; orders from here set it the same way, then queue the
+// command with the companion as commander, as PetManager::handleChat does.
+void CompanionManager::orderPets(CreatureObject* companion, CompanionRecord* record, uint64 targetId) {
+	if (companion == nullptr || record == nullptr)
+		return;
+
+	if (targetId == record->petTargetId && (targetId == 0 || record->petOrderWait-- > 0))
+		return;
+
+	record->petTargetId = targetId;
+	record->petOrderWait = 30; // repeat every 3 s while fighting, for pets called meanwhile
+
+	auto ghost = companion->getPlayerObject();
+
+	if (ghost == nullptr)
+		return;
+
+	uint64 companionId = companion->getObjectID();
+
+	for (int i = 0; i < ghost->getActivePetsSize(); ++i) {
+		Reference<AiAgent*> pet = ghost->getActivePet(i);
+
+		if (pet == nullptr || !pet->isCreature())
+			continue;
+
+		Reference<CreatureObject*> commander = companion;
+
+		Core::getTaskManager()->executeTask([pet, commander, companionId, targetId] () {
+			Locker locker(pet);
+
+			ManagedReference<PetControlDevice*> device = pet->getControlDevice().get().castTo<PetControlDevice*>();
+
+			if (device == nullptr || pet->isDead() || pet->isIncapacitated())
+				return;
+
+			{
+				Locker deviceLocker(device, pet);
+				device->setLastCommander(commander);
+				device->setLastCommand(targetId != 0 ? PetManager::ATTACK : PetManager::FOLLOW);
+			}
+
+			String command = targetId != 0 ? "petattack" : "petfollow";
+			uint64 target = targetId != 0 ? targetId : companionId;
+
+			EnqueuePetCommand* enqueue = new EnqueuePetCommand(pet, command.hashCode(), String::valueOf(companionId), target, QueueCommand::NOCOMBATQUEUE);
+			enqueue->schedule(50);
+		}, "CompanionOrderPetLambda");
+	}
 }
 
 bool CompanionManager::canConsentTrade(CreatureObject* trader, CreatureObject* companion) {
