@@ -374,6 +374,130 @@ function Companions.rotationCommands(rotation)
 	return names
 end
 
+-- Profession abilities that are not weapon specials or heals, granted per
+-- datatables/skill/skills.iff, and when the controller uses them (see
+-- CompanionManager::runActions). Higher ranks come first; a buff the
+-- character already has is refused by the command itself. Interval is the
+-- wait in seconds before the same entry is tried again.
+--   ownerdead  on a dead owner or group member      ownerdown  drag one that is out of reach
+--   incap      while incapacitated                  low        in combat below 40% health
+--   opener     on the target being fought           combat     on itself (or the owner) in combat
+--   peace      on itself out of combat              ownerbuff  on the owner after "Buff me"
+--   performing while dancing or playing
+Companions.ACTIONS = {
+	-- Doctor, Medic
+	{ command = "reviveplayer", when = "ownerdead", target = "owner", interval = 5 },
+	{ command = "dragincapacitatedplayer", when = "ownerdown", target = "owner", interval = 5 },
+	-- Teras Kasi, Jedi
+	{ command = "forceofwill", when = "incap", target = "self", interval = 10 },
+	{ command = "regainconsciousness", when = "incap", target = "self", interval = 10 },
+	-- Jedi Defender. (Smuggler feigndeath is left out: the next hit leaves the
+	-- character incapacitated with no recovery, and nobody can stand it up.)
+	{ command = "avoidincapacitation", when = "low", target = "self", interval = 30 },
+	-- Brawler
+	{ command = "intimidate2", when = "opener", target = "enemy", interval = 20 },
+	{ command = "intimidate1", when = "opener", target = "enemy", interval = 20 },
+	{ command = "warcry2", when = "opener", target = "enemy", interval = 20 },
+	{ command = "warcry1", when = "opener", target = "enemy", interval = 20 },
+	{ command = "taunt", when = "opener", target = "enemy", interval = 30 },
+	-- Squad Leader (the owner leads the group)
+	{ command = "volleyfire", when = "opener", target = "enemy", interval = 15 },
+	-- Jedi Powers
+	{ command = "forceknockdown3", when = "opener", target = "enemy", interval = 20 },
+	{ command = "forceknockdown2", when = "opener", target = "enemy", interval = 20 },
+	{ command = "forceknockdown1", when = "opener", target = "enemy", interval = 20 },
+	{ command = "forceweaken2", when = "opener", target = "enemy", interval = 30 },
+	{ command = "forceweaken1", when = "opener", target = "enemy", interval = 30 },
+	{ command = "forcethrow2", when = "opener", target = "enemy", interval = 15 },
+	{ command = "forcethrow1", when = "opener", target = "enemy", interval = 15 },
+	{ command = "forceintimidate2", when = "opener", target = "enemy", interval = 30 },
+	{ command = "forceintimidate1", when = "opener", target = "enemy", interval = 30 },
+	{ command = "drainforce", when = "opener", target = "enemy", interval = 30 },
+	-- Combat Medic (packs from the inventory)
+	{ command = "applypoison", when = "opener", target = "enemy", interval = 20 },
+	{ command = "applydisease", when = "opener", target = "enemy", interval = 20 },
+	-- Brawler, Squad Leader, Ranger, Jedi Enhancements: in combat
+	{ command = "berserk2", when = "combat", target = "self", interval = 30 },
+	{ command = "berserk1", when = "combat", target = "self", interval = 30 },
+	{ command = "rally", when = "combat", target = "self", interval = 30 },
+	{ command = "formup", when = "combat", target = "self", interval = 30 },
+	{ command = "steadyaim", when = "combat", target = "self", interval = 30 },
+	{ command = "rescue", when = "combat", target = "owner", interval = 20 },
+	{ command = "forcearmor2", when = "combat", target = "self", interval = 15 },
+	{ command = "forcearmor1", when = "combat", target = "self", interval = 15 },
+	{ command = "forceshield2", when = "combat", target = "self", interval = 15 },
+	{ command = "forceshield1", when = "combat", target = "self", interval = 15 },
+	{ command = "forceabsorb2", when = "combat", target = "self", interval = 15 },
+	{ command = "forceabsorb1", when = "combat", target = "self", interval = 15 },
+	{ command = "forcefeedback2", when = "combat", target = "self", interval = 15 },
+	{ command = "forcefeedback1", when = "combat", target = "self", interval = 15 },
+	{ command = "forcespeed2", when = "combat", target = "self", interval = 30 },
+	{ command = "forcespeed1", when = "combat", target = "self", interval = 30 },
+	{ command = "transferforce", when = "combat", target = "owner", interval = 30 },
+	{ command = "stopbleeding", when = "combat", target = "self", interval = 15 },
+	-- Creature Handler: its pets
+	{ command = "enragepets", when = "combat", target = "self", interval = 30 },
+	{ command = "emboldenpets", when = "combat", target = "self", interval = 30 },
+	-- Brawler, Teras Kasi, Squad Leader, Jedi: kept up between fights
+	{ command = "centerofbeing", when = "peace", target = "self", interval = 30 },
+	{ command = "powerboost", when = "peace", target = "self", interval = 30 },
+	{ command = "boostmorale", when = "peace", target = "self", interval = 60 },
+	{ command = "forceresistbleeding", when = "peace", target = "self", interval = 60 },
+	{ command = "forceresistdisease", when = "peace", target = "self", interval = 60 },
+	{ command = "forceresistpoison", when = "peace", target = "self", interval = 60 },
+	{ command = "forceresiststates", when = "peace", target = "self", interval = 60 },
+	{ command = "channelforce", when = "peace", target = "self", interval = 60 },
+	{ command = "healbattlefatigueself2", when = "peace", target = "self", interval = 60 },
+	{ command = "healbattlefatigueself1", when = "peace", target = "self", interval = 60 },
+	-- Doctor enhancements, on request
+	{ command = "healenhance", args = "health", when = "ownerbuff", target = "owner", interval = 5 },
+	{ command = "healenhance", args = "action", when = "ownerbuff", target = "owner", interval = 5 },
+	{ command = "healenhance", args = "strength", when = "ownerbuff", target = "owner", interval = 5 },
+	{ command = "healenhance", args = "constitution", when = "ownerbuff", target = "owner", interval = 5 },
+	{ command = "healenhance", args = "quickness", when = "ownerbuff", target = "owner", interval = 5 },
+	{ command = "healenhance", args = "stamina", when = "ownerbuff", target = "owner", interval = 5 },
+}
+
+-- Entertainer flourishes while performing; flourish+N is the ability.
+for i = 1, 8 do
+	table.insert(Companions.ACTIONS, { command = "flourish", args = tostring(i), ability = "flourish+" .. i, when = "performing", target = "self", interval = 40 })
+end
+
+-- Dancer and Musician stage effects while performing. The argument is the
+-- effect level (1 to 3); the strongest is tried first, then level 1. Effects
+-- cost action and set their own cooldown; those that need a player target
+-- fail quietly without one.
+for _, effect in ipairs({ "spotlight", "colorlights", "dazzle", "distract", "smokebomb", "firejet", "ventriloquism" }) do
+	table.insert(Companions.ACTIONS, { command = effect, args = "3", when = "performing", target = "self", interval = 60 })
+	table.insert(Companions.ACTIONS, { command = effect, args = "1", when = "performing", target = "self", interval = 60 })
+end
+
+-- The entries of Companions.ACTIONS the character has, as handed to
+-- setCompanionActions.
+function Companions.buildActions(hasAbility)
+	if type(hasAbility) ~= "function" then return {} end
+	local list = {}
+	for _, action in ipairs(Companions.ACTIONS) do
+		if hasAbility(action.ability or action.command) then
+			table.insert(list, {
+				command = action.command,
+				args = action.args or "",
+				when = action.when,
+				target = action.target,
+				interval = action.interval,
+			})
+		end
+	end
+	return list
+end
+
+function Companions.canBuffOwner(actions)
+	for _, action in ipairs(actions or {}) do
+		if action.when == "ownerbuff" then return true end
+	end
+	return false
+end
+
 function Companions.buildHeals(hasAbility)
 	if type(hasAbility) ~= "function" then return {} end
 	local list = {}
@@ -484,8 +608,11 @@ function Companions.readCharacter(pCreature)
 	local rotation = Companions.buildRotation(classKey, hasAbility)
 	local heals = Companions.buildHeals(hasAbility)
 	local dance, music = Companions.choosePerformance(hasAbility)
+	local actions = Companions.buildActions(hasAbility)
 	return {
 		profile = profile,
+		actions = actions,
+		canBuffOwner = Companions.canBuffOwner(actions),
 		range = range,
 		rotation = rotation,
 		heals = heals,
@@ -502,8 +629,8 @@ function Companions.inspect(pCreature)
 	return result
 end
 
--- Spawn sets the opening stance. Training refreshes the rotation and the
--- heal list only. Login and a companion returned from a mount do not come
+-- Spawn sets the opening stance. Training refreshes the rotation, the heal
+-- list and the profession actions only. Login and a companion returned from a mount do not come
 -- through here, so a returned companion keeps the settings it left with.
 function Companions.configurationFor(reason, inspection)
 	inspection = inspection or {}
@@ -517,6 +644,7 @@ function Companions.configurationFor(reason, inspection)
 		range = options.range or Companions.RANGE.unknown,
 		heals = inspection.heals or {},
 		threshold = Companions.HEAL_THRESHOLD,
+		actions = inspection.actions or {},
 		stance = stance,
 	}
 end
@@ -535,6 +663,10 @@ function Companions.applySettings(pCompanion, reason)
 	local healFn = Companions.binding("setCompanionHeals")
 	if healFn ~= nil then
 		pcall(healFn, pCompanion, plan.heals, plan.threshold)
+	end
+	local actionsFn = Companions.binding("setCompanionActions")
+	if actionsFn ~= nil then
+		pcall(actionsFn, pCompanion, plan.actions)
 	end
 	if plan.stance ~= nil then
 		local stanceFn = Companions.binding("setCompanionStance")
@@ -579,42 +711,66 @@ function Companions.datapadEntries()
 	}
 end
 
-function Companions.playerMenu(profile, performance, dead)
-	performance = performance or {}
-	if dead then
-		local rows = {}
-		if Companions.binding("reviveCompanion") ~= nil then
-			table.insert(rows, { id = 69, label = "Revive", action = "revive" })
-		end
-		if Companions.binding("dismissCompanion") ~= nil then
-			table.insert(rows, { id = 71, label = "Dismiss", action = "dismiss" })
-		end
-		return rows
-	end
-	local rows = {}
-	if Companions.binding("setCompanionMode") ~= nil then
-		table.insert(rows, { id = 69, label = "Follow", action = "follow" })
-		table.insert(rows, { id = 70, label = "Stay", action = "stay" })
-	end
-	if Companions.binding("dismissCompanion") ~= nil then
-		table.insert(rows, { id = 71, label = "Dismiss", action = "dismiss" })
-	end
-	if profile == "combat" and Companions.binding("setCompanionStance") ~= nil then
-		table.insert(rows, { id = 72, label = "Assist", action = "assist" })
-		table.insert(rows, { id = 73, label = "Passive", action = "passive" })
-	elseif profile == "entertainer" and Companions.binding("companionPerform") ~= nil then
-		if performance.dance ~= nil then
-			table.insert(rows, { id = 74, label = "Dance", action = "dance", performance = performance.dance })
-		end
-		if performance.music ~= nil then
-			table.insert(rows, { id = 75, label = "Play music", action = "music", performance = performance.music })
-		end
-		table.insert(rows, { id = 76, label = "Stop performing", action = "stop", performance = "" })
-	end
-	if Companions.binding("openCompanionInventory") ~= nil then
-		table.insert(rows, { id = 77, label = "Open inventory", action = "inventory" })
+-- Radial children use the client's server-menu ids 69 to 77 under root 68.
+-- Each action keeps its id in every state, so a selection made just before
+-- the companion died or changed weapon cannot land on a different action.
+-- Combat and entertainer entries never show together and share 72 to 74.
+Companions.MENU_IDS = {
+	follow = 69, revive = 69, stay = 70, dismiss = 71,
+	assist = 72, dance = 72, passive = 73, music = 73, stop = 74,
+	buffowner = 75, inventory = 76, equip = 77,
+}
+
+function Companions.numberMenu(rows)
+	for _, row in ipairs(rows) do
+		row.id = Companions.MENU_IDS[row.action]
 	end
 	return rows
+end
+
+-- extras: { canBuffOwner = true } when the companion has owner buffs.
+function Companions.playerMenu(profile, performance, dead, extras)
+	performance = performance or {}
+	extras = extras or {}
+	local rows = {}
+	if dead then
+		if Companions.binding("reviveCompanion") ~= nil then
+			table.insert(rows, { label = "Revive", action = "revive" })
+		end
+		if Companions.binding("dismissCompanion") ~= nil then
+			table.insert(rows, { label = "Dismiss", action = "dismiss" })
+		end
+		return Companions.numberMenu(rows)
+	end
+	if Companions.binding("setCompanionMode") ~= nil then
+		table.insert(rows, { label = "Follow", action = "follow" })
+		table.insert(rows, { label = "Stay", action = "stay" })
+	end
+	if Companions.binding("dismissCompanion") ~= nil then
+		table.insert(rows, { label = "Dismiss", action = "dismiss" })
+	end
+	if profile == "combat" and Companions.binding("setCompanionStance") ~= nil then
+		table.insert(rows, { label = "Assist", action = "assist" })
+		table.insert(rows, { label = "Passive", action = "passive" })
+	elseif profile == "entertainer" and Companions.binding("companionPerform") ~= nil then
+		if performance.dance ~= nil then
+			table.insert(rows, { label = "Dance", action = "dance", performance = performance.dance })
+		end
+		if performance.music ~= nil then
+			table.insert(rows, { label = "Play music", action = "music", performance = performance.music })
+		end
+		table.insert(rows, { label = "Stop performing", action = "stop", performance = "" })
+	end
+	if extras.canBuffOwner and Companions.binding("companionBuffOwner") ~= nil then
+		table.insert(rows, { label = "Buff me", action = "buffowner" })
+	end
+	if Companions.binding("openCompanionInventory") ~= nil then
+		table.insert(rows, { label = "Open inventory", action = "inventory" })
+	end
+	if Companions.binding("getCompanionEquippable") ~= nil and Companions.binding("companionEquip") ~= nil then
+		table.insert(rows, { label = "Equip...", action = "equip" })
+	end
+	return Companions.numberMenu(rows)
 end
 
 function Companions.accountOf(pPlayer)
@@ -750,6 +906,17 @@ function Companions:runMenuAction(pPlayer, pCompanion, option)
 		local fn = self.binding("companionPerform")
 		if fn ~= nil then pcall(fn, pCompanion, "stop", "") end
 		self:say(pPlayer, name .. " will stop performing.")
+	elseif action == "buffowner" then
+		local fn = self.binding("companionBuffOwner")
+		if fn == nil then return end
+		local ok, started, why = pcall(fn, pPlayer, pCompanion)
+		if ok and (started == true or started == 1) then
+			self:say(pPlayer, name .. " will buff you when you are both out of combat.")
+		else
+			self:say(pPlayer, ok and type(why) == "string" and why ~= "" and why or (name .. " cannot buff you."))
+		end
+	elseif action == "equip" then
+		self:offerEquipment(pPlayer, pCompanion, name)
 	elseif action == "inventory" then
 		local fn = self.binding("openCompanionInventory")
 		if fn == nil then
@@ -774,6 +941,54 @@ function Companions:runMenuAction(pPlayer, pCompanion, option)
 			self:say(pPlayer, why or ("Could not revive " .. name .. "."))
 		end
 	end
+end
+
+-- "Equip...": a list of the weapons, armour and clothing in the companion's
+-- inventory; the owner picks one and the companion equips it.
+function Companions:offerEquipment(pPlayer, pCompanion, name)
+	local listFn = self.binding("getCompanionEquippable")
+	if listFn == nil then return end
+	local ok, items = pcall(listFn, pPlayer, pCompanion)
+	if not ok or type(items) ~= "table" or #items == 0 then
+		self:say(pPlayer, name .. " has nothing to equip. Open " .. name .. "'s inventory and put a weapon or armour in it.")
+		return
+	end
+	if type(SuiListBox) ~= "table" or type(SceneObject) ~= "function" then return end
+	local okId, companionId = pcall(function() return SceneObject(pCompanion):getObjectID() end)
+	if not okId or companionId == nil then return end
+	local sui = SuiListBox.new("Companions", "equipCallback")
+	sui.setTitle("Equip " .. name)
+	sui.setPrompt("Choose what " .. name .. " should equip.")
+	sui.setStoredData("companion", tostring(companionId))
+	for _, item in ipairs(items) do
+		sui.add(tostring(item.name), tostring(item.oid))
+	end
+	sui.sendTo(pPlayer)
+end
+
+function Companions:equipCallback(pPlayer, pSui, eventIndex, args)
+	if pPlayer == nil or eventIndex == 1 or args == nil then return end
+	local ok, err = pcall(function()
+		local pPageData = LuaSuiBoxPage(pSui):getSuiPageData()
+		if pPageData == nil then return end
+		local pageData = LuaSuiPageData(pPageData)
+		local companionId = tonumber(pageData:getStoredData("companion"))
+		local itemId = pageData:getStoredData(tostring(args))
+		if companionId == nil or itemId == nil or itemId == "" then return end
+		local pCompanion = getSceneObject(companionId)
+		if pCompanion == nil then return end
+		local name = CreatureObject(pCompanion):getFirstName()
+		local fn = self.binding("companionEquip")
+		if fn == nil then return end
+		local called, equipped, why = pcall(fn, pPlayer, pCompanion, itemId)
+		if called and (equipped == true or equipped == 1) then
+			self.applySettings(pCompanion, "refresh")
+			self:say(pPlayer, name .. " equipped it.")
+		else
+			self:say(pPlayer, called and type(why) == "string" and why ~= "" and why or ("Could not equip that on " .. name .. "."))
+		end
+	end)
+	if not ok then print("[Companions] equip: " .. tostring(err)) end
 end
 
 function Companions:deviceName(pItem)
@@ -1439,17 +1654,18 @@ function CompanionPlayerMenu.rowsFor(pSceneObject, pPlayer)
 		local ok, state = pcall(stateFn, pSceneObject)
 		if ok and type(state) == "table" and state.dead == true then dead = true end
 	end
-	local profile, performance = "idle", {}
+	local profile, performance, extras = "idle", {}, {}
 	if not dead then
 		local inspection = Companions.inspect(pSceneObject)
 		if inspection ~= nil then
 			profile = inspection.profile
 			performance = { dance = inspection.dance, music = inspection.music }
+			extras = { canBuffOwner = inspection.canBuffOwner }
 		end
 	end
 	local nameOk, name = pcall(function() return CreatureObject(pSceneObject):getFirstName() end)
 	if not nameOk or not Companions.validName(name) then return nil, nil end
-	local rows = Companions.playerMenu(profile, performance, dead)
+	local rows = Companions.playerMenu(profile, performance, dead, extras)
 	if rows == nil or #rows == 0 then return nil, nil end
 	return name, rows
 end

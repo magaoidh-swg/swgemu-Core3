@@ -60,6 +60,60 @@ Leader group commands, Brawler warcry and intimidate, Creature Handler pets,
 Ranger traps, Combat Medic and Commando thrown items, and doctor
 enhancements (magaoidh-swg/swgemu-Core3#40).
 
+### Profession actions
+
+Abilities that are not weapon specials or heals are in `Companions.ACTIONS`:
+each entry names the command, when the controller uses it, on whom, and how
+long it waits before trying the same entry again. `buildActions` keeps the
+entries the character has and `setCompanionActions` hands them over.
+`CompanionManager::runActions` runs at most one per tick, before heals and
+attacks, in this order:
+
+| When | Used on | Examples |
+|---|---|---|
+| `ownerdead` | a dead owner or group member within 32 m | Doctor `reviveplayer` (needs a resuscitation kit in the inventory) |
+| `ownerdown` | a fallen one more than 8 m away | Medic `dragincapacitatedplayer` |
+| `incap` | itself, while incapacitated | Teras Kasi `forceofwill`, Jedi `regainconsciousness` |
+| `low` | itself, in combat below 40% health | Jedi `avoidincapacitation` |
+| `opener` | the target being fought | Brawler `intimidate`, `warcry`, `taunt`; Squad Leader `volleyfire`; Jedi `forceknockdown`, `forcethrow`, `forceweaken`, `forceintimidate`, `drainforce`; Combat Medic `applypoison`, `applydisease` (packs from the inventory) |
+| `combat` | itself (or the owner) in combat | `berserk`, `rally`, `formup`, `steadyaim`, Ranger `rescue` on the owner, Jedi armour, shield, absorb, feedback, speed, `transferforce` to the owner, `stopbleeding`, Creature Handler `enragepets`, `emboldenpets` |
+| `peace` | itself between fights | `centerofbeing`, `powerboost`, `boostmorale`, Force resists, `channelforce`, battle fatigue self-heals |
+| `ownerbuff` | the owner, after "Buff me", each once within 90 s | Doctor `healenhance` for the six stats |
+| `performing` | itself, while dancing or playing | `flourish` 1 to 8, stage effects at level 3 then 1 |
+
+The commands enforce their own costs, cooldowns and states; a refused one
+waits its interval. Squad Leader commands need the group's leader:
+`SquadLeaderCommand::checkGroupLeader` accepts a companion whose owner
+leads the group.
+
+Left out on purpose: Smuggler `feigndeath` (the next hit leaves the
+character incapacitated with no recovery and nobody to stand it up), Marksman `aim`, `warningshot`, `threatenshot`,
+`takecover` and tumbles (no damage, posture moves), `snipershot` (fixed
+135), Teras Kasi `meditate` and Jedi `forcemeditate` (sitting states the
+controller would stand up from), `forcerun` (travel), `jedimindtrick` and
+the animal powers (crowd control nobody asked for), Squad Leader `retreat`
+(moves the group), Ranger `conceal` and `areatrack`, Scout `maskscent`,
+`forage` and `harvestcorpse`, Medic `diagnose` and `medicalforage`, Doctor
+`extinguishfire`, Creature Handler `tame`, and the crafting, Politician,
+Image Designer and Bio-Engineer lines (nothing to do in a fight).
+
+### Equip
+
+"Equip..." lists the weapons, armour and clothing at the top of the
+companion's inventory (`getCompanionEquippable`). The chosen item is
+equipped by `companionEquip`, which runs the client's own transfer command
+as the companion, so certification, race and faction rules apply. The
+rotation is re-read afterwards.
+
+### Radial ids
+
+The radial root is 68. Each action keeps one child id in every state, so a
+selection made just before the companion died or changed weapon cannot
+land on another action: Follow and Revive 69, Stay 70, Dismiss 71, Assist
+and Dance 72, Passive and Play music 73, Stop performing 74, Buff me 75,
+Open inventory 76, Equip... 77. Combat and entertainer entries never show
+together.
+
 ### Refresh
 
 Training a box, and every Follow, Stay, Assist or Passive order, re-reads
@@ -74,7 +128,7 @@ one Companion entry (radial id 68) for its owner only, checked with
 `getCompanionOwner`. Children use ids 69 to 77. Follow, Stay, and Dismiss
 are always there while the companion is up. Combat adds Assist and Passive.
 An entertainer adds Dance, Play music, and Stop performing for what that
-character can perform. Open inventory (id 77) calls
+character can perform. Open inventory calls
 `openCompanionInventory(owner, companion)`, which opens the companion's
 inventory window on the owner's client within 16 m; the server then lets
 that owner, and only that owner, move items in and out. Equipment is not

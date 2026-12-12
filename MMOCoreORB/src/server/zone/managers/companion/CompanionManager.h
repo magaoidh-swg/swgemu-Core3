@@ -13,6 +13,19 @@
 
 struct lua_State;
 
+// A profession ability the controller uses on its own, handed over by the
+// screenplay (setCompanionActions). "when" is the moment it is tried, "target"
+// who it is used on; the command itself enforces its costs and cooldowns.
+class CompanionAction : public Object {
+public:
+	String command;
+	String args;
+	String when;   // peace, combat, opener, low, incap, performing, ownerdead, ownerdown, ownerbuff
+	String target; // self, enemy, owner (ownerdead/ownerdown pick the fallen character)
+	int intervalMs = 10000;
+	Time nextTry;
+};
+
 class CompanionRecord : public Object {
 public:
 	uint64 companionOid = 0;
@@ -37,6 +50,10 @@ public:
 	int petOrderWait = 0;
 	// Ticks until a refused pet call is tried again (the first call is on spawn).
 	int petCallWait = 300;
+	Vector<Reference<CompanionAction*> > actions;
+	// "Buff me" from the owner: ownerbuff actions run until this time. Starts at
+	// the epoch, so nothing runs before the owner asks.
+	Time ownerBuffUntil{(uint32)0};
 	// What the last attempt to attack came to: a QueueCommand result, or one of
 	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
 	int lastAttackResult = -1;
@@ -114,6 +131,8 @@ private:
 	void moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop);
 	void teleportBeside(CreatureObject* companion, CreatureObject* owner);
 	void standUp(CreatureObject* companion);
+	bool runActions(CreatureObject* companion, CreatureObject* owner, CompanionRecord* record, const Vector<Reference<CompanionAction*> >& actions,
+			const Vector<uint64>& memberOids, uint64 attackTargetId);
 	void callBestPet(CreatureObject* companion);
 	void orderPets(CreatureObject* companion, CompanionRecord* record, uint64 targetId);
 	bool canConsentTrade(CreatureObject* trader, CreatureObject* companion);
@@ -135,6 +154,10 @@ public:
 	static int luaGetCompanionState(lua_State* L);
 	static int luaReviveCompanion(lua_State* L);
 	static int luaOpenCompanionInventory(lua_State* L);
+	static int luaSetCompanionActions(lua_State* L);
+	static int luaCompanionBuffOwner(lua_State* L);
+	static int luaGetCompanionEquippable(lua_State* L);
+	static int luaCompanionEquip(lua_State* L);
 };
 
 #endif /* COMPANIONMANAGER_H_ */
