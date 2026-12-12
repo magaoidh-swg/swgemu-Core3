@@ -3,36 +3,98 @@
 This repository is a fork of [swgemu/Core3](https://github.com/swgemu/Core3) for one
 private Pre-CU server.
 
-- **`unstable`** is upstream's branch and is kept identical to it. Nothing of ours is
-  committed there.
-- **`magaoidh`** is the default branch and holds every change of ours on top of
-  `unstable`. The server image is built from a pinned commit of this branch.
-- The `engine3` submodule points at our fork of engine3, branch `magaoidh`, which
-  differs from upstream by one build fix (`#include <sstream>` in `String.cpp`).
+| Branch | Holds |
+|---|---|
+| `unstable` | Upstream's branch, kept identical to it. Nothing of ours is committed there. |
+| `magaoidh` | The default branch: every change of ours on top of `unstable`. Pull requests go here. |
 
-Pull requests go to `magaoidh`. Nothing from here is proposed upstream.
+The `engine3` submodule points at our fork of engine3, branch `magaoidh`, which
+differs from upstream by one build fix (`#include <sstream>` in `String.cpp`).
+Nothing from either fork is proposed upstream.
 
-Keep this file current: every change that adds or removes a feature updates the list
-below in the same pull request.
+Every pull request that adds or removes a feature updates the list below.
 
 ## Features on top of upstream
 
-### Server
+Paths are relative to `MMOCoreORB/src/server/zone/` unless they start with `MMOCoreORB/`.
 
-| Feature | What it does | Where |
-|---|---|---|
-| Item stat setters for screenplays | Lua can set and read weapon stats (damage, speed, wound chance, costs, ranges, slicing, damage over time), armour stats (resists, effectiveness, encumbrance, slicing), pharmaceutical stats (power, charges, range, area, skill required), lightsaber blade colour and crystal damage, crafter name and id, skill mods on wearables, and create an item's child objects. Used to issue gear with exact stats. | `server/zone/objects/tangible/**/Lua*Object.*`, `managers/director/DirectorManager.cpp` |
-| Group join without an invite | Lua globals `forceGroupJoin(pLeader, pMember)` and `forceGroupLeave(pMember)`: put a player in another player's group, or take them out, with no invite window. | `managers/director/DirectorManager.cpp` |
-| Screenplay entries on a player's radial | `PlayerObjectMenuComponent` calls the Lua table `CompanionPlayerMenu`, when one is defined, to add entries to the radial of a player character and to handle radial ids 68 to 77. Stock entries are unchanged. | `objects/player/components/PlayerObjectMenuComponent.cpp` |
-| Dungeon master screenplay | One Lua module an agent calls from the console or from a script: spawn, move, combat, group, tagged objects in shared memory, an event runner that survives reload, and `DungeonMaster:call` with an instruction budget and checked object wrappers. The deployed image must keep the include line in the custom `screenplays.lua`. | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/dungeon_master/` |
-| Lua API reference generator | Walks the C++ bindings and `@lua` IDL classes and writes JSON and Markdown under `bin/doc/lua-api/` (image path `/core3/bin/doc/lua-api/`). The image build runs it and fails if a `Register[]` table or `registerFunction` call cannot be parsed. Generated output is not committed. | `MMOCoreORB/utils/lua_api_reference/` |
-| Server-driven companions | A player calls another character of their own account as a companion. The server puts the real character in the world with no client connection and drives it: follow, stay, join the owner's group, assist or passive, a rotation of special attacks, healing, performances, trade with its owner only, put away when the owner mounts and returned on dismount, death without cloning and revive by the owner. Dismissed and saved when the owner logs out, disconnects or changes planet. Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3). Lua: `getAccountCharacters`, `spawnCompanion`, `dismissCompanion`, `getCompanions`, `getCompanionOwner`, `getCompanionState`, `setCompanionMode`, `setCompanionStance`, `setCompanionRotation`, `setCompanionHeals`, `companionPerform`, `reviveCompanion`. | `managers/companion/`, with small guards in `PlayerObjectImplementation.cpp`, `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`, `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, the zone components and `ServerCore.cpp` |
-| Companion screenplay | Datapad entry for every other character of the account (Call, Dismiss). Radial on the companion for its owner: Follow, Stay, Dismiss; Assist and Passive for combat professions; Dance, Play music, Stop performing for entertainers; Revive when it is down. Rotation and heal list are built from the character's abilities and equipped weapon. Profession trainers offer "Train <name>" for a called companion in the player's group. | `bin/scripts/screenplays/companions/`, `bin/scripts/screenplays/trainers/trainerConvHandler.lua` |
+### Companions
+
+**Server-driven companions** (`managers/companion/`). A player calls another character
+of their own account as a companion. The server puts the real character in the world
+with no client connection and drives it:
+
+- follow or stay, join the owner's group, assist (only while the owner is fighting) or
+  passive;
+- a rotation of special attacks, healing, and entertainer performances;
+- trade with its owner only;
+- put away when the owner mounts and returned on dismount;
+- death without cloning, revived by the owner;
+- dismissed and saved when the owner logs out, disconnects or changes planet.
+
+Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3).
+
+Lua: `getAccountCharacters`, `spawnCompanion`, `dismissCompanion`, `getCompanions`,
+`getCompanionOwner`, `getCompanionState`, `setCompanionMode`, `setCompanionStance`,
+`setCompanionRotation`, `setCompanionHeals`, `companionPerform`, `reviveCompanion`.
+
+Small guards outside the manager: `PlayerObjectImplementation.cpp`,
+`PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`,
+`ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, the zone components
+and `ServerCore.cpp`.
+
+**Companion screenplay** (`MMOCoreORB/bin/scripts/screenplays/companions/`,
+`MMOCoreORB/bin/scripts/screenplays/trainers/trainerConvHandler.lua`).
+
+- Datapad entry for every other character of the account: Call, Dismiss.
+- Radial on the companion, for its owner: Follow, Stay, Dismiss; Assist and Passive for
+  combat professions; Dance, Play music and Stop performing for entertainers; Revive
+  when it is down.
+- Rotation and heal list are built from the character's abilities and equipped weapon.
+- Profession trainers offer "Train <name>" for a called companion in the player's group.
+
+**Screenplay entries on a player's radial**
+(`objects/player/components/PlayerObjectMenuComponent.cpp`). Calls the Lua table
+`CompanionPlayerMenu`, when one is defined, to add entries to a player character's
+radial and to handle radial ids 68 to 77. Stock entries are unchanged.
+
+### Dungeon master
+
+**Dungeon master screenplay**
+(`MMOCoreORB/bin/scripts/custom_scripts/screenplays/dungeon_master/`). One Lua module
+an agent calls from the console or from a script: spawn, move, combat, group, tagged
+objects in shared memory, an event runner that survives reload, and
+`DungeonMaster:call` with an instruction budget and checked object wrappers. The
+deployed image must keep the include line in the custom `screenplays.lua`. The agent
+that calls it lives in `magaoidh-swg/openclaw-swg`.
+
+**Item stat setters** (`objects/tangible/**/Lua*Object.*`,
+`managers/director/DirectorManager.cpp`). Lua can set and read:
+
+- weapons: damage, speed, wound chance, costs, ranges, slicing, damage over time;
+- armour: resists, effectiveness, encumbrance, slicing;
+- pharmaceuticals: power, charges, range, area, skill required;
+- lightsabers: blade colour and crystal damage;
+- any item: crafter name and id, skill mods on wearables, child objects.
+
+Used to issue gear with exact stats.
+
+**Group join without an invite** (`managers/director/DirectorManager.cpp`). Lua
+`forceGroupJoin(pLeader, pMember)` and `forceGroupLeave(pMember)` put a player in
+another player's group, or take them out, with no invite window.
+
+### Tooling
+
+**Lua API reference generator** (`MMOCoreORB/utils/lua_api_reference/`). Walks the C++
+bindings and `@lua` IDL classes and writes JSON and Markdown to `bin/doc/lua-api/`
+(`/core3/bin/doc/lua-api/` in the image). The image build runs it with `--check` and
+fails if a `Register[]` table or `registerFunction` call cannot be parsed. Output is
+not committed.
 
 ### Headless client (`core3client`, `MMOCoreORB/src/client`)
 
-Upstream's client can log in, select a character and exit. Ours can stay in the world
-and be driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
+Upstream's client can log in, select a character and exit. Ours stays in the world and
+is driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 
 | Feature | What it does |
 |---|---|
@@ -44,10 +106,13 @@ and be driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
 | Gear, performance, assist | Equips items, reports entertainer performance state, attacks the leader's target. |
 | Vehicles | Calls, mounts and rides a vehicle, and mounts when the leader does. |
 
-The client was built to run companion characters. Server-driven companions (above)
-replace that use, and these client changes are due to be removed once that is live.
+**Retired.** The client was built to run companion characters. Server-driven
+companions replaced it and are live. The image still compiles `core3client`, but
+nothing deploys it. Their removal is #48.
 
-## Building in WSL (Ubuntu 26.04)
+## Building
+
+Core3 builds in the Ubuntu 26.04 WSL distro (`~/magaoidh-swg/swgemu-Core3`).
 
 Packages: clang, cmake, ninja, ccache, gdb, a headless Java runtime (for the IDL
 generator), BerkeleyDB 5.3, Lua 5.3, MariaDB client libraries, Boost, jemalloc,
@@ -57,8 +122,8 @@ newest GCC's standard library.
 Ubuntu 26.04 ships CMake 4, which rejects engine3's old `cmake_minimum_required`, so
 configure with `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`:
 
-```bash
-cd MMOCoreORB/build/unix/ninja
+```sh
+cd MMOCoreORB && mkdir -p build/unix/ninja && cd build/unix/ninja
 cmake -G Ninja ../../.. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_NATIVE=OFF \
   -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_BUILD_CLIENT=ON \
@@ -66,19 +131,22 @@ cmake -G Ninja ../../.. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
 ninja core3 core3client
 ```
 
-Do not check the repository out under a path containing `src/` above `MMOCoreORB`:
-CMake derives autogen paths by replacing `src/` in the absolute path. The server image
-on Tower builds with clang 19 on Debian bookworm.
+- Compiler: clang from PATH. Do not pass `-DCMAKE_CXX_COMPILER`; Core3's CMakeLists
+  finds clang++ itself and mangles an explicit one.
+- No `src/` may appear in the checkout path above `MMOCoreORB`: the IDL autogen paths
+  are derived by replacing `src/` in the absolute path.
+- Each clang job can hold 1 to 2 GB; limit `ninja -j` on small machines.
 
-## Issues and planning
-
-Issues for game features, companions and the server live in this repository. Issues
-for the dungeon master live in `magaoidh-swg/openclaw-swg`. Both are on the org board
-[SWG](https://github.com/orgs/magaoidh-swg/projects/1).
+The server image is built on Tower (debian bookworm, clang 19, Release) from
+`pjmagee/unraid`, `stacks/swgprecu/core3/Dockerfile`, at the commit pinned by
+`CORE3_REF` in `stacks/swgprecu/docker-compose.yml`. Moving the server means bumping
+that ref.
 
 ## Not in this repository
 
 - Deployment, server configuration (for example the character limits) and the image
   build: `pjmagee/unraid`, `stacks/swgprecu`.
-- The dungeon master (OpenClaw plugin, provisioning Lua, build and gear research):
+- The dungeon master agent and its provisioning Lua: `magaoidh-swg/openclaw-swg`.
+- Planning: the [org board](https://github.com/orgs/magaoidh-swg/projects/1). Game,
+  companion, server and deploy issues are filed here; dungeon master issues in
   `magaoidh-swg/openclaw-swg`.
