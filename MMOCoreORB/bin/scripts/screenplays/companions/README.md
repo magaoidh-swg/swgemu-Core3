@@ -114,6 +114,25 @@ and Dance 72, Passive and Play music 73, Stop performing 74, Buff me 75,
 Open inventory 76, Equip... 77. Combat and entertainer entries never show
 together.
 
+### Voice orders
+
+Nothing in this file: the server handles them. The owner can say a pet's
+voice word aloud instead of using the radial, with no training. It reaches the
+owner's own companions within 40 m (`CompanionManager::handleOwnerSpeech`,
+called from spatial chat). The whole line must be the word; trailing `!`, `.`,
+`?` or `,` are ignored.
+
+| Say | Order |
+|---|---|
+| `follow`, `follow me`, `heel`, `come` | Follow |
+| `stay`, `wait`, `hold`, `hold position` | Stay |
+| `attack`, `guard`, `guard me`, `assist`, `defend` | Assist |
+| `stop`, `passive`, `stand down`, `stop attacking` | Passive |
+
+The owner is told "Your companion is following." or similar. Spoken orders
+do not re-read the rotation; the radial orders do. `setCompanionStance`
+also accepts `guard` for `assist`.
+
 ### Refresh
 
 Training a box, and every Follow, Stay, Assist or Passive order, re-reads

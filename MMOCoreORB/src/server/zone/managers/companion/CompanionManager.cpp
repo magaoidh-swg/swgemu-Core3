@@ -48,6 +48,46 @@ namespace {
 	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
 	const float kInventoryDistance = 16.f;
 	const int kPetCallRetryTicks = 300; // 30 s at kTickMs
+	// Spoken orders reach companions within normal say range of the owner.
+	const float kVoiceRange = 40.f;
+
+	// A spoken order: the pet voice words, without training. Empty when the
+	// line is not one (anything else said near a companion is ignored).
+	struct VoiceOrder {
+		String mode;   // "follow", "stay" or empty
+		String stance; // "assist", "passive" or empty
+		String said;   // reported back to the owner
+	};
+
+	VoiceOrder parseVoiceOrder(const String& text) {
+		VoiceOrder order;
+		String line = text.trim().toLowerCase();
+
+		while (!line.isEmpty()) {
+			char last = line.charAt(line.length() - 1);
+
+			if (last != '!' && last != '.' && last != '?' && last != ',')
+				break;
+
+			line = line.subString(0, line.length() - 1).trim();
+		}
+
+		if (line == "follow" || line == "follow me" || line == "heel" || line == "come") {
+			order.mode = "follow";
+			order.said = "following";
+		} else if (line == "stay" || line == "wait" || line == "hold" || line == "hold position") {
+			order.mode = "stay";
+			order.said = "staying";
+		} else if (line == "attack" || line == "guard" || line == "guard me" || line == "assist" || line == "defend") {
+			order.stance = "assist";
+			order.said = "guarding you";
+		} else if (line == "stop" || line == "passive" || line == "stand down" || line == "stop attacking") {
+			order.stance = "passive";
+			order.said = "standing down";
+		}
+
+		return order;
+	}
 
 	CreatureObject* creatureArgument(lua_State* L, int index) {
 		if (!lua_islightuserdata(L, index))
@@ -2226,6 +2266,10 @@ int CompanionManager::luaSetCompanionStance(lua_State* L) {
 
 	String stanceName = stance;
 
+	// "guard" is the pet word for it.
+	if (stanceName == "guard")
+		stanceName = "assist";
+
 	if (stanceName != "assist" && stanceName != "passive") {
 		lua_pushboolean(L, false);
 		return 1;
@@ -2470,6 +2514,59 @@ int CompanionManager::luaReviveCompanion(lua_State* L) {
 	lua_pushboolean(L, !companion->isDead());
 
 	return 1;
+}
+
+void CompanionManager::handleOwnerSpeech(CreatureObject* owner, const String& text) {
+	if (owner == nullptr || !owner->isPlayerCreature())
+		return;
+
+	VoiceOrder order = parseVoiceOrder(text);
+
+	if (order.mode.isEmpty() && order.stance.isEmpty())
+		return;
+
+	auto zoneServer = ServerCore::getZoneServer();
+	Zone* zone = owner->getZone();
+
+	if (zoneServer == nullptr || zone == nullptr)
+		return;
+
+	Vector<uint64> oids;
+
+	{
+		Locker guard(&mutex);
+		oids = oidsForOwner(owner->getObjectID());
+	}
+
+	Vector3 ownerPosition = owner->getWorldPosition();
+	int obeyed = 0;
+
+	for (int i = 0; i < oids.size(); ++i) {
+		Reference<CreatureObject*> companion = zoneServer->getObject(oids.get(i)).castTo<CreatureObject*>();
+
+		if (companion == nullptr || companion->getZone() != zone)
+			continue;
+
+		if (companion->getWorldPosition().squaredDistanceTo(ownerPosition) > kVoiceRange * kVoiceRange)
+			continue;
+
+		Locker guard(&mutex);
+		auto record = findRecord(companion->getObjectID());
+
+		if (record == nullptr || record->stowed || record->ownerOid != owner->getObjectID())
+			continue;
+
+		if (!order.mode.isEmpty())
+			record->mode = order.mode;
+
+		if (!order.stance.isEmpty())
+			record->stance = order.stance;
+
+		obeyed++;
+	}
+
+	if (obeyed > 0)
+		owner->sendSystemMessage((obeyed == 1 ? String("Your companion is ") : String("Your companions are ")) + order.said + ".");
 }
 
 uint64 CompanionManager::getOwnerOid(uint64 companionOid) {

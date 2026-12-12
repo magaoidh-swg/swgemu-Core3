@@ -104,6 +104,10 @@ public:
 	// The owner of a called companion, or 0 when the character is not one.
 	uint64 getOwnerOid(uint64 companionOid);
 
+	// The owner said something aloud. A pet's voice word (follow, stay, attack,
+	// guard, ...) is an order to the owner's companions within speaking range.
+	void handleOwnerSpeech(CreatureObject* owner, const String& text);
+
 	bool prepareCompanionTrade(CreatureObject* trader, CreatureObject* target);
 	void acceptCompanionTrade(CreatureObject* trader);
 	void verifyCompanionTrade(CreatureObject* trader);

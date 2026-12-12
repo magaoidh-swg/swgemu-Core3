@@ -269,7 +269,7 @@ void PetManagerImplementation::handleChat(CreatureObject* speaker, AiAgent* pet,
 	}
 
 	if (command > 0) {
-		if (command == (FOLLOW || FOLLOWOTHER) && pet->peekBlackboard("formationOffset")) {
+		if ((command == FOLLOW || command == FOLLOWOTHER) && pet->peekBlackboard("formationOffset")) {
 			pet->eraseBlackboard("formationOffset");
 		}
 
