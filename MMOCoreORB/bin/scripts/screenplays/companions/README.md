@@ -87,9 +87,14 @@ Nothing in this file: the controller handles them. A companion with
 Creature Handler calls the highest-level adult creature pet on its datapad
 that its `tame_level`, `keep_creature` and `tame_aggro` allow, when it is
 called and when it comes back after its owner dismounts. The call is a
-normal pet call (15 s outside cities and camps, cancelled by combat). Its
-pets are ordered onto whatever the companion attacks, and follow it
-otherwise. Dismiss stores them.
+normal pet call (15 s outside cities and camps, cancelled by combat); a
+refused call is tried again every 30 s out of combat. Its pets are ordered
+onto whatever the companion attacks, and follow it otherwise, if they were
+trained in that command, as voice orders require. Dismiss stores them.
+
+The owner can move items in and out of the inventory only within 16 m.
+No-trade items cannot move between the two characters, as in the trade
+window.
 
 ## Training at a profession trainer
 

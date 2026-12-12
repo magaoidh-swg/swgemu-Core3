@@ -47,6 +47,7 @@ namespace {
 	const float kDefaultRange = 10.f;
 	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
 	const float kInventoryDistance = 16.f;
+	const int kPetCallRetryTicks = 300; // 30 s at kTickMs
 
 	CreatureObject* creatureArgument(lua_State* L, int index) {
 		if (!lua_islightuserdata(L, index))
@@ -720,6 +721,7 @@ void CompanionManager::restoreStowedCompanions(CreatureObject* owner) {
 			// Stowing unloaded the character, which stored its pets.
 			record->petTargetId = 0;
 			record->petOrderWait = 0;
+			record->petCallWait = kPetCallRetryTicks;
 			startTask(record, companion, owner);
 		}
 
@@ -1576,6 +1578,15 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 				// Pets fight what the companion fights, and follow it otherwise.
 				orderPets(companion, record, stance == "assist" ? attackTargetId : 0);
+
+				// A refused call (in combat, no-pet area, call cancelled by combat)
+				// is tried again every 30 s; callBestPet does nothing if a pet is out.
+				if (--record->petCallWait <= 0) {
+					record->petCallWait = kPetCallRetryTicks;
+
+					if (!companion->isInCombat() && companion->getPendingTask("call_pet") == nullptr)
+						callBestPet(companion);
+				}
 			}
 
 			keepRunning = true;
@@ -1712,6 +1723,10 @@ void CompanionManager::orderPets(CreatureObject* companion, CompanionRecord* rec
 			ManagedReference<PetControlDevice*> device = pet->getControlDevice().get().castTo<PetControlDevice*>();
 
 			if (device == nullptr || pet->isDead() || pet->isIncapacitated())
+				return;
+
+			// A voice order only works for a command the pet was trained in.
+			if (!device->hasTrainedCommand(targetId != 0 ? PetManager::ATTACK : PetManager::FOLLOW))
 				return;
 
 			{

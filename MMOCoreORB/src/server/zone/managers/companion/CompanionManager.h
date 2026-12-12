@@ -35,6 +35,8 @@ public:
 	// ticks until the order is repeated for a pet that arrived later.
 	uint64 petTargetId = 0;
 	int petOrderWait = 0;
+	// Ticks until a refused pet call is tried again (the first call is on spawn).
+	int petCallWait = 300;
 	// What the last attempt to attack came to: a QueueCommand result, or one of
 	// the ATTACK_* values below. Read by getCompanionState so a refusal is visible.
 	int lastAttackResult = -1;
