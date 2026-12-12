@@ -28,6 +28,7 @@
 #include "server/zone/objects/creature/ai/AiAgent.h"
 #include "server/zone/objects/creature/ai/Creature.h"
 #include "server/zone/objects/intangible/PetControlDevice.h"
+#include "server/zone/objects/intangible/VehicleControlDevice.h"
 #include "server/zone/objects/intangible/tasks/EnqueuePetCommand.h"
 #include "server/zone/objects/group/GroupObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
@@ -1198,22 +1199,25 @@ int CompanionManager::assist(CreatureObject* companion, const String& stance, co
 	return QueueCommand::SUCCESS;
 }
 
-void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop) {
+void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord* record, const Vector3& goalLocal, CellObject* goalCell, Zone* zone, float speed, bool forceStop, CreatureObject* mover) {
 	if (companion == nullptr || record == nullptr)
 		return;
 
-	if (forceStop || speed <= 0.05f) {
-		if (record->moving || companion->getCurrentSpeed() > 0.1f) {
-			companion->setCurrentSpeed(0.f);
-			companion->updateLocomotion();
-			companion->incrementMovementCounter();
+	// A riding companion moves its vehicle, which carries it.
+	CreatureObject* body = mover != nullptr ? mover : companion;
 
-			ManagedReference<SceneObject*> parent = companion->getParent().get();
+	if (forceStop || speed <= 0.05f) {
+		if (record->moving || body->getCurrentSpeed() > 0.1f) {
+			body->setCurrentSpeed(0.f);
+			body->updateLocomotion();
+			body->incrementMovementCounter();
+
+			ManagedReference<SceneObject*> parent = body->getParent().get();
 
 			if (parent != nullptr && parent->isCellObject())
-				companion->updateZoneWithParent(parent, true, true);
+				body->updateZoneWithParent(parent, true, true);
 			else
-				companion->updateZone(true, true);
+				body->updateZone(true, true);
 		}
 
 		record->moving = false;
@@ -1244,13 +1248,13 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 			record->path = nullptr;
 		}
 
-		WorldCoordinates start(companion);
+		WorldCoordinates start(body);
 		WorldCoordinates end(goalLocal, goalCell);
 		record->path = PathFinderManager::instance()->findPath(start, end, zone);
 		record->pathGoal = goalLocal;
 
 		if (record->path != nullptr && record->path->size() >= 2)
-			PathFinderManager::instance()->filterPastPoints(record->path, companion);
+			PathFinderManager::instance()->filterPastPoints(record->path, body);
 	}
 
 	if (record->path == nullptr || record->path->size() < 2) {
@@ -1265,10 +1269,10 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 	record->pathFailing = false;
 	WorldCoordinates next = record->path->get(1);
 	CellObject* nextCell = next.getCell();
-	ManagedReference<SceneObject*> currentParent = companion->getParent().get();
+	ManagedReference<SceneObject*> currentParent = body->getParent().get();
 	uint64 currentParentId = (currentParent != nullptr && currentParent->isCellObject()) ? currentParent->getObjectID() : 0;
 	uint64 nextParentId = nextCell != nullptr ? nextCell->getObjectID() : 0;
-	Vector3 currentPosition = companion->getPosition();
+	Vector3 currentPosition = body->getPosition();
 
 	if (currentParentId != nextParentId && nextParentId > 0 && nextCell != nullptr) {
 		ManagedReference<SceneObject*> cellParent = nextCell->getParent().get();
@@ -1299,7 +1303,7 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 
 	if (nextCell == nullptr && zone != nullptr)
 		// The floor at the companion's own height, not the highest surface above it.
-		newPosition.setZ(CollisionManager::getWorldFloorCollision(newPosition.getX(), newPosition.getY(), companion->getWorldPositionZ(), zone, false));
+		newPosition.setZ(CollisionManager::getWorldFloorCollision(newPosition.getX(), newPosition.getY(), body->getWorldPositionZ(), zone, false));
 	else
 		newPosition.setZ(next.getZ());
 
@@ -1312,18 +1316,18 @@ void CompanionManager::moveCompanion(CreatureObject* companion, CompanionRecord*
 			directionAngle = (float)M_PI + adjusted;
 		}
 
-		companion->setDirection(directionAngle);
+		body->setDirection(directionAngle);
 	}
 
-	companion->setCurrentSpeed(speed);
-	companion->updateLocomotion();
-	companion->incrementMovementCounter();
-	companion->setPosition(newPosition.getX(), newPosition.getZ(), newPosition.getY());
+	body->setCurrentSpeed(speed);
+	body->updateLocomotion();
+	body->incrementMovementCounter();
+	body->setPosition(newPosition.getX(), newPosition.getZ(), newPosition.getY());
 
 	if (nextCell != nullptr && nextCell->getParent().get() != nullptr)
-		companion->updateZoneWithParent(nextCell, true, true);
+		body->updateZoneWithParent(nextCell, true, true);
 	else
-		companion->updateZone(true, true);
+		body->updateZone(true, true);
 
 	record->moving = true;
 
@@ -1352,6 +1356,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 	bool dismiss = false;
 	bool stow = false;
+	bool ownerRiding = false;
 
 	{
 		Locker ownerLock(owner);
@@ -1362,7 +1367,7 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		if (ownerGhost == nullptr || ownerGhost->isLinkDead() || !ownerGhost->isOnline())
 			dismiss = true;
 		else if (owner->isRidingMount())
-			stow = true;
+			ownerRiding = true;
 		else if (ownerZone == nullptr || ownerZone->isSpaceZone() || companionZone == nullptr || ownerZone != companionZone)
 			dismiss = true;
 	}
@@ -1462,7 +1467,54 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 			if (ghost != nullptr && companion->isDead())
 				ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 
-			if (companion->isDead() || companion->isIncapacitated()) {
+			// The owner rides: a companion with a vehicle rides beside them; one
+			// without is put away, as before, until the owner dismounts.
+			bool riding = companion->isRidingMount();
+
+			if (ownerRiding && !riding && rideVehiclesEnabled())
+				riding = mountVehicle(companion);
+
+			if (ownerRiding && !riding) {
+				stowLocked(companion);
+				return;
+			}
+
+			if (!ownerRiding && riding) {
+				storeVehicle(companion);
+				riding = companion->isRidingMount();
+			}
+
+			ManagedReference<CreatureObject*> vehicle = riding ? companion->getParent().get().castTo<CreatureObject*>() : nullptr;
+
+			if (riding && vehicle != nullptr) {
+				Locker vehicleLock(vehicle, companion);
+
+				Vector3 goal = view.local;
+				float gap = kFollowGap + 3.f;
+				goal.setX(view.local.getX() - Math::sin(view.heading) * gap);
+				goal.setY(view.local.getY() - Math::cos(view.heading) * gap);
+
+				float ownerDistance = vehicle->getWorldPosition().distanceTo(view.world);
+				bool arrived = ownerDistance <= gap;
+				float speed = 0.f;
+
+				if (!arrived) {
+					speed = Math::max(view.currentSpeed, 3.f);
+
+					if (ownerDistance > 15.f)
+						speed = Math::max(speed, vehicle->getRunSpeed());
+				}
+
+				moveCompanion(companion, record, goal, nullptr, view.zone, speed, arrived, vehicle);
+
+				// No path for a while (a fence, a cliff): bring the vehicle beside the owner.
+				if (record->pathFailing && record->pathFailedSince.miliDifference() >= kPathFailMs) {
+					vehicle->setPosition(view.world.getX() + 3.f, view.world.getZ(), view.world.getY() + 3.f);
+					vehicle->incrementMovementCounter();
+					vehicle->updateZone(false, true);
+					record->pathFailing = false;
+				}
+			} else if (companion->isDead() || companion->isIncapacitated()) {
 				moveCompanion(companion, record, view.local, view.cell, view.zone, 0.f, true);
 
 				// Force of will, regain consciousness: what it can do while down.
@@ -2642,6 +2694,86 @@ void CompanionManager::notifyExperience(CreatureObject* companion, const String&
 		owner->sendSystemMessage(companion->getFirstName() + " has the experience to train " + announce.get(i)
 				+ ". Talk to a trainer with " + companion->getFirstName() + " in your group.");
 	}
+}
+
+bool CompanionManager::rideVehiclesEnabled() {
+	return ConfigManager::instance()->getBool("Core3.CompanionManager.RideVehicles", true);
+}
+
+// Companion locked. Calls the first vehicle on the companion's datapad beside
+// it, with no call delay (its owner has just waited for their own), and mounts
+// it with the normal mount command. Creature mounts are not used.
+bool CompanionManager::mountVehicle(CreatureObject* companion) {
+	if (companion == nullptr || companion->getParent() != nullptr || companion->isInCombat() || companion->isDead() || companion->isIncapacitated())
+		return false;
+
+	Zone* zone = companion->getZone();
+
+	if (zone == nullptr || !zone->isGroundZone())
+		return false;
+
+	ManagedReference<SceneObject*> datapad = companion->getSlottedObject("datapad");
+
+	if (datapad == nullptr)
+		return false;
+
+	ManagedReference<VehicleControlDevice*> device;
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isVehicleControlDevice())
+			continue;
+
+		VehicleControlDevice* candidate = cast<VehicleControlDevice*>(object.get());
+		ManagedReference<TangibleObject*> controlled = candidate != nullptr ? candidate->getControlledObject() : nullptr;
+
+		if (controlled == nullptr || !controlled->isCreatureObject())
+			continue;
+
+		device = candidate;
+
+		// One already out is the one to ride.
+		if (controlled->getLocalZone() != nullptr)
+			break;
+	}
+
+	if (device == nullptr)
+		return false;
+
+	ManagedReference<TangibleObject*> controlled = device->getControlledObject();
+	ManagedReference<CreatureObject*> vehicle = controlled != nullptr ? controlled->asCreatureObject() : nullptr;
+
+	if (vehicle == nullptr)
+		return false;
+
+	if (vehicle->getLocalZone() == nullptr) {
+		Locker deviceLock(device, companion);
+		Locker vehicleLock(vehicle, companion);
+		device->spawnObject(companion);
+	}
+
+	if (vehicle->getLocalZone() == nullptr)
+		return false;
+
+	runCommand(companion, "mount", vehicle->getObjectID(), UnicodeString(""));
+
+	return companion->isRidingMount();
+}
+
+// Companion locked. Dismounts and puts the vehicle away.
+void CompanionManager::storeVehicle(CreatureObject* companion) {
+	if (companion == nullptr || !companion->isRidingMount())
+		return;
+
+	ManagedReference<SceneObject*> parent = companion->getParent().get();
+	CreatureObject* vehicle = parent != nullptr ? parent->asCreatureObject() : nullptr;
+	ManagedReference<ControlDevice*> device = vehicle != nullptr ? vehicle->getControlDevice().get() : nullptr;
+
+	if (device != nullptr && device->isVehicleControlDevice())
+		device->storeObject(companion, true);
+	else
+		runCommand(companion, "dismount", 0, UnicodeString(""));
 }
 
 uint64 CompanionManager::getOwnerOid(uint64 companionOid) {
