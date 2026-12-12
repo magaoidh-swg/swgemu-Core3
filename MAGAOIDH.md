@@ -121,25 +121,6 @@ bindings and `@lua` IDL classes and writes JSON and Markdown to `bin/doc/lua-api
 fails if a `Register[]` table or `registerFunction` call cannot be parsed. Output is
 not committed.
 
-### Headless client (`core3client`, `MMOCoreORB/src/client`)
-
-Upstream's client can log in, select a character and exit. Ours stays in the world and
-is driven by another program. Built with `-DENABLE_BUILD_CLIENT=ON`.
-
-| Feature | What it does |
-|---|---|
-| Long-running session | `stayConnected` keeps the character in the world, with reconnect and a clean logout. |
-| World state | Tracks its own character, nearby creatures, the group and a named leader from baselines and deltas. |
-| JSON events and control | `--json-events` writes state changes to stdout; `--control-stdin` reads commands (protocol v3): command queue, chat, target, movement, group, equip, assist, attack, vehicle, mount, logout. |
-| Group | Accepts an invite from its leader and leaves on request. |
-| Movement and follow | Moves its own character at a believable pace and follows the leader along the leader's trail, indoors and out. |
-| Gear, performance, assist | Equips items, reports entertainer performance state, attacks the leader's target. |
-| Vehicles | Calls, mounts and rides a vehicle, and mounts when the leader does. |
-
-**Retired.** The client was built to run companion characters. Server-driven
-companions replaced it and are live. The image still compiles `core3client`, but
-nothing deploys it. Their removal is #48.
-
 ## Building
 
 Core3 builds in the Ubuntu 26.04 WSL distro (`~/magaoidh-swg/swgemu-Core3`).
@@ -156,9 +137,9 @@ configure with `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`:
 cd MMOCoreORB && mkdir -p build/unix/ninja && cd build/unix/ninja
 cmake -G Ninja ../../.. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_NATIVE=OFF \
-  -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_BUILD_CLIENT=ON \
+  -DENABLE_ERROR_ON_WARNINGS=OFF -DENABLE_REST_SERVER=ON \
   -DCOMPILE_TESTS=OFF -DRUN_GIT=OFF
-ninja core3 core3client
+ninja core3
 ```
 
 - Compiler: clang from PATH. Do not pass `-DCMAKE_CXX_COMPILER`; Core3's CMakeLists
