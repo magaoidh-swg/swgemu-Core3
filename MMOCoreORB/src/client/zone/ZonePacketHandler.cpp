@@ -526,6 +526,24 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 	case 0x140: // WeaponRanges
 		handleWeaponRanges(pack);
 		break;
+	case 0x134: { // CombatSpam: who used what on whom, e.g. cbt_spam:fullautosingle1_hit
+		JSONSerializationType ev;
+		WorldState* world = zone->getWorld();
+		uint64 attackerId = pack->parseLong();
+		uint64 defenderId = pack->parseLong();
+		pack->parseLong(); // weapon or item
+		ev["attackerId"] = attackerId;
+		ev["attackerName"] = world->getObjectName(attackerId).toCharArray();
+		ev["defenderId"] = defenderId;
+		ev["damage"] = pack->parseInt();
+		String file, key;
+		pack->parseAscii(file);
+		pack->parseInt();
+		pack->parseAscii(key);
+		ev["stf"] = (file + ":" + key).toCharArray();
+		core->emitEvent("combatSpam", ev);
+		break;
+	}
 	case 0xDD: // StartNpcConversation
 	case 0xDE: // StopNpcConversation
 	case 0xDF: // NpcConversationMessage
