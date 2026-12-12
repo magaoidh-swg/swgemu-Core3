@@ -58,6 +58,8 @@ and move items in and out of a called companion's inventory.
 - Radial on the companion, for its owner: Follow, Stay, Dismiss; Assist and Passive for
   combat professions; Dance, Play music and Stop performing for entertainers; Open
   inventory; Equip...; Buff me for doctors; Revive when it is down.
+- Voice orders: saying a pet's word aloud (follow, stay, attack or guard, stop) orders
+  the owner's companions within 40 m, with no training (`handleOwnerSpeech`).
 - The profile follows the item in hand (weapon: combat, instrument: entertainer). The
   rotation lists every special of the weapon line, ranked by damage per time, plus
   Force attacks; the heal list comes from the character's abilities.

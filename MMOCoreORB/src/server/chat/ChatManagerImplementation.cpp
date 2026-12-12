@@ -7,6 +7,7 @@
 
 #include "server/chat/ChatManager.h"
 #include "server/chat/AgentChat.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include "server/zone/ZoneServer.h"
 #include "server/zone/Zone.h"
 #include "server/zone/SpaceZone.h"
@@ -1071,6 +1072,17 @@ void ChatManagerImplementation::broadcastChatMessage(CreatureObject* sourceCreat
 
 			if (spatialChatTypeSkillNeeded.contains(spatialChatType) && !myGhost->hasAbility(spatialChatTypeSkillNeeded.get(spatialChatType)) && !godMode)
 				return;
+
+			// Spoken orders to the speaker's companions (follow, stay, guard, ...).
+			// Run as a task: CompanionManager takes its own locks, none of the chat path's.
+			if (!myGhost->isServerControlled() && message.length() > 0 && message.length() <= 32) {
+				ManagedReference<CreatureObject*> speaker = sourceCreature;
+				String spoken = message.toString();
+
+				Core::getTaskManager()->executeTask([speaker, spoken] () {
+					CompanionManager::instance()->handleOwnerSpeech(speaker, spoken);
+				}, "CompanionVoiceOrderLambda");
+			}
 
 			if (sourceCreature->getObserverCount(ObserverEventType::SPATIALCHATSENT)) {
 				ManagedReference<ChatMessage*> chatMessage = new ChatMessage();
