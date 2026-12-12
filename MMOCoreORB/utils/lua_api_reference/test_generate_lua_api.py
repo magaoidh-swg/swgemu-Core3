@@ -117,6 +117,47 @@ Luna<LuaThing>::RegType LuaThing::Register[] = {
         sig = method["signature"]["signatures"][0]
         self.assertEqual([arg["type"] for arg in sig["arguments"]], ["number", "number", "number", "integer"])
 
+    def test_forward_is_read_from_its_target(self):
+        source = r"""
+int DirectorManager::doThing(lua_State* L) {
+	return ThingManager::luaDoThing(L);
+}
+int ThingManager::luaDoThing(lua_State* L) {
+    if (checkArgumentCount(L, 2) == 1) {
+        return 0;
+    }
+    int amount = lua_tointeger(L, -1);
+    const char* label = lua_tostring(L, -2);
+    return 0;
+}
+void DirectorManager::initializeLuaEngine() {
+    luaEngine->registerFunction("doThing", doThing);
+}
+"""
+        model = analyze_source(source)
+        self.assertEqual(model["errors"], [])
+        glob = model["globals"][0]
+        self.assertFalse(glob["signature"]["arguments_uncertain"])
+        self.assertEqual([sig["count"] for sig in glob["signature"]["signatures"]], [2])
+        self.assertTrue(any("ThingManager::luaDoThing" in note for note in glob["signature"]["notes"]))
+
+    def test_positional_reads_make_a_negative_guess_uncertain(self):
+        source = r"""
+int DirectorManager::setList(lua_State* L) {
+    CreatureObject* who = creatureArgument(L, 1);
+    if (!lua_istable(L, 2))
+        return 0;
+    lua_rawgeti(L, 2, 1);
+    const char* first = lua_tostring(L, -1);
+    return 0;
+}
+void DirectorManager::initializeLuaEngine() {
+    luaEngine->registerFunction("setList", setList);
+}
+"""
+        model = analyze_source(source)
+        self.assertTrue(model["globals"][0]["signature"]["arguments_uncertain"])
+
     def test_non_literal_index_is_uncertain(self):
         source = r"""
 int DirectorManager::odd(lua_State* L) {
