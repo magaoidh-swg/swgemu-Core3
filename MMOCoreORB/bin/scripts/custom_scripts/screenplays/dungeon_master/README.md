@@ -183,6 +183,37 @@ attack uses `engageCombat`. Say uses `spatialChat`. There is no private-tell
 binding: an online player receives `sendSystemMessage`, and any other name
 receives `sendMail` from `DungeonMaster`.
 
+## Eval: a snippet with results (openclaw-swg #22)
+
+`runLuaFunction DungeonMaster:eval:<id>[:option...]` runs `/tmp/gm-eval/<id>.lua` and
+writes `/tmp/gm-eval/<id>.json`. The plugin (`swg_eval` in swg-dm) writes the file,
+sends the line and reads the result; `<id>` is letters, digits, `_` and `-`.
+
+```json
+{"ok": true, "mode": "change", "results": [ ... ], "output": ["printed lines"]}
+{"ok": false, "error": "read_only", "method": "addCashCredits", "output": []}
+```
+
+Return values become JSON. A pointer becomes a description: id, template, name, zone,
+position, parent and container; for creatures also level, HAM, credits and equipped
+slots. Options:
+
+| Option | Effect |
+|---|---|
+| `mode=read` | Methods matching a state-changing name (`set*`, `add*`, `remove*`, `destroy*`, `give*`, `award*`, `teleport*`, ...) and the matching globals raise `read_only` |
+| `protect=A,B` | These characters can only be read (`protected_character`) |
+| `allow_protected=1` | Lifts `protect` |
+| `dangerous=1` | `os` and `io` are visible |
+| `destructive=1` | `destroyObjectFromDatabase` and `destroyBuilding` of untagged objects are allowed |
+| `instruction_budget=N`, `spawn_budget=N`, `item_budget=N` | Budgets for this snippet |
+
+The snippet runs in its own environment: the checked wrappers, the spawn and item
+guards, a captured `print`, and the helpers `inspect(target, depth)`, `find(target)`,
+`datatable(path, first, count)` (`dmReadDataTable`: `datatables/...iff`, at most 1000
+rows, `{columns, rows, total}`) and `str("@file:key")`. `os`, `io`, `debug`, `_G`,
+`load`, `loadfile`, `dofile` and `require` are hidden unless `dangerous=1`. Every eval
+writes an audit line and prints `DM {...,"id":"<id>"}`.
+
 ## Rules for free-form scripts
 
 These are the hazards in the engine. The checked `call` path blocks the ones

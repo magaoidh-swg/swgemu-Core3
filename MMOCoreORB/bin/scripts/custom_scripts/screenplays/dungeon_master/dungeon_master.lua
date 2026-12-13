@@ -1767,6 +1767,23 @@ function DungeonMaster.event.stop(spec)
 	return DungeonMaster:eventStop(spec)
 end
 
+-- Core3's SceneObject(), CreatureObject() and friends (object_manager.lua) return one
+-- shared wrapper per type: the next call repoints every earlier result. A snippet's
+-- wrapper, and describe(), must not be repointed (a creature wrapper on a
+-- non-creature aborts the server; a repointed wrapper would also slip past
+-- protect=), so they get their own Lua<Type>Object instance.
+local function fresh_wrapper(name, pointer)
+	local ctor = _G["Lua" .. name]
+	if type(ctor) ~= "function" or pointer == nil then
+		return nil
+	end
+	local ok, object = pcall(ctor, pointer)
+	if ok then
+		return object
+	end
+	return nil
+end
+
 local WRAPPERS = {
 	CreatureObject = function(object)
 		return type(object.isCreatureObject) == "function" and object:isCreatureObject()
@@ -1802,6 +1819,30 @@ local WRAPPERS = {
 		return true
 	end,
 }
+
+local WRAPPER_KIND = {
+	SceneObject = "scene",
+	TangibleObject = "tangible",
+	CreatureObject = "creature",
+	AiAgent = "ai",
+	PlayerObject = "player_object",
+}
+
+-- Whether Core3's <name> wrapper accepts the object. dmObjectKinds (the fork's
+-- binding) uses the same casts as the wrappers, whose wrong type is an abort;
+-- without it, the WRAPPERS guesses from the object's own type tests.
+local function wrapper_ok(name, pointer)
+	if type(dmObjectKinds) == "function" and WRAPPER_KIND[name] then
+		local kinds = dmObjectKinds(pointer)
+		return kinds ~= nil and kinds[WRAPPER_KIND[name]] == true
+	end
+	local accept = WRAPPERS[name]
+	if accept == nil or name == "SceneObject" or type(SceneObject) ~= "function" then
+		return true
+	end
+	local scene = fresh_wrapper("SceneObject", pointer) or SceneObject(pointer)
+	return scene ~= nil and accept(scene) and true or false
+end
 
 local function allow_database(pointer, opts)
 	if opts.destructive then
@@ -1844,17 +1885,13 @@ local function guard_constructor(name, original, opts)
 		if type(pointer) ~= "userdata" then
 			error({ok = false, error = "bad_pointer", wrapper = name, got = type(pointer)})
 		end
-		local accept = WRAPPERS[name]
-		if accept and type(SceneObject) == "function" and name ~= "SceneObject" then
-			local scene = SceneObject(pointer)
-			if scene == nil or not accept(scene) then
-				error({ok = false, error = "wrong_type", wrapper = name})
-			end
+		if not wrapper_ok(name, pointer) then
+			error({ok = false, error = "wrong_type", wrapper = name})
 		end
 		if type(original) ~= "function" then
 			error({ok = false, error = "not_available", binding = name})
 		end
-		local object = original(pointer)
+		local object = fresh_wrapper(name, pointer) or original(pointer)
 		if object == nil then
 			error({ok = false, error = "nil_wrapper", wrapper = name})
 		end
@@ -2031,6 +2068,402 @@ function DungeonMaster:call(first, functionName, ...)
 		return finish({ok = false, error = "script_error", message = message, action = "call"})
 	end
 	return finish({ok = true, action = "call", module = moduleName, fn = fnName})
+end
+
+
+-- ---------------------------------------------------------------------------
+-- Game master eval (openclaw-swg #22, #23)
+--
+-- Why:  the game master should run a Lua snippet and get real values back,
+--       without a module per task, a reload, or string-only arguments.
+-- What: DungeonMaster:eval(id, opts...) runs /tmp/gm-eval/<id>.lua in the
+--       same sandbox as call (budgets, checked wrappers, no os/io/debug) and
+--       writes the outcome to /tmp/gm-eval/<id>.json. The snippet's return
+--       values and print() output come back as JSON. Helpers in the snippet:
+--       inspect(target, depth), datatable(path, first, count), str(id),
+--       find(name). Modes: "read" refuses any mutating method or global;
+--       "change" (default) is audited; "dangerous" and "destructive" are the
+--       same flags as call. Characters in protect=Name,Name are read-only
+--       unless allow_protected=1.
+-- How:  the swg-dm plugin writes the snippet with docker exec, sends
+--       runLuaFunction DungeonMaster:eval:<id>:..., and reads the JSON file.
+-- ---------------------------------------------------------------------------
+
+local EVAL_DIR = "/tmp/gm-eval/"
+local EVAL_ID = "^[%w_%-]+$"
+local MAX_EVAL_DEPTH = 6
+
+-- Method names that change state. Read mode and protected characters refuse them.
+local MUTATING_METHOD = {"^set", "^add", "^remove", "^destroy", "^teleport", "^switch", "^award", "^subtract",
+	"^inflict", "^heal", "^kill", "^revive", "^give", "^take", "^transfer", "^clear", "^equip", "^unequip",
+	"^learn", "^drop", "^grant", "^surrender", "^send", "^spawn", "^create", "^update", "^apply", "^enqueue",
+	"^execute", "^broadcast", "^play", "^dismount", "^engage", "^activate", "^deactivate", "^reset",
+	"^increment", "^decrement", "^insert", "^store", "^withdraw", "^deposit", "^start", "^stop", "^cancel",
+	"^notify", "^queue", "^lock", "^unlock", "^force", "^do[A-Z]", "^run[A-Z]", "^move", "^place"}
+
+-- Global functions that change state. Read mode refuses them.
+local MUTATING_GLOBAL = {"^spawn", "^give", "^create", "^write", "^delete", "^destroy", "^set", "^add",
+	"^remove", "^send", "^award", "^grant", "^teleport", "^switch", "^play", "^broadcast", "^force",
+	"^dmKill", "^dmRevive", "^dmApply", "^dmRemove", "^dmSet", "^dmAgentEvent", "^reschedule",
+	"^cancel", "^register", "^update", "^transfer", "^loot", "^spatial", "^forceGroup"}
+
+local function matches_any(name, patterns)
+	if type(name) ~= "string" then
+		return false
+	end
+	for _, pattern in ipairs(patterns) do
+		if name:find(pattern) then
+			return true
+		end
+	end
+	return false
+end
+
+local function protected_name(pointer, opts)
+	if opts.allow_protected or opts.protect == nil or next(opts.protect) == nil then
+		return nil
+	end
+	local scene = scene_of(pointer)
+	if scene == nil or type(scene.isPlayerCreature) ~= "function" or not scene:isPlayerCreature() then
+		return nil
+	end
+	local ok, name = pcall(function() return CreatureObject(pointer):getFirstName() end)
+	if ok and type(name) == "string" and opts.protect[name:lower()] then
+		return name
+	end
+	return nil
+end
+
+-- Like proxy_object, plus read mode and protected characters.
+local function eval_proxy(object, pointer, opts)
+	if type(object) ~= "table" then
+		return object
+	end
+	local protectedName = protected_name(pointer, opts)
+	return setmetatable({}, {
+		__index = function(_, key)
+			local value = object[key]
+			if type(value) ~= "function" then
+				return value
+			end
+			if matches_any(key, MUTATING_METHOD) then
+				if opts.mode == "read" then
+					return function()
+						error({ok = false, error = "read_only", method = key})
+					end
+				end
+				if protectedName ~= nil then
+					return function()
+						error({ok = false, error = "protected_character", name = protectedName, method = key})
+					end
+				end
+			end
+			if key == "destroyObjectFromDatabase" and not allow_database(pointer, opts) then
+				return function()
+					error({ok = false, error = "destructive_refused", id = pointer_id(pointer)})
+				end
+			end
+			return function(_, ...)
+				return value(object, ...)
+			end
+		end,
+	})
+end
+
+local function eval_constructor(name, original, opts)
+	return function(pointer)
+		if pointer == nil then
+			error({ok = false, error = "nil_wrapper", wrapper = name})
+		end
+		if type(pointer) ~= "userdata" then
+			error({ok = false, error = "bad_pointer", wrapper = name, got = type(pointer)})
+		end
+		if not wrapper_ok(name, pointer) then
+			error({ok = false, error = "wrong_type", wrapper = name})
+		end
+		if type(original) ~= "function" then
+			error({ok = false, error = "not_available", binding = name})
+		end
+		local object = fresh_wrapper(name, pointer) or original(pointer)
+		if object == nil then
+			error({ok = false, error = "nil_wrapper", wrapper = name})
+		end
+		return eval_proxy(object, pointer, opts)
+	end
+end
+
+-- A plain description of an object, for inspect and for return values.
+local function describe(pointer, depth)
+	local scene = fresh_wrapper("SceneObject", pointer) or scene_of(pointer)
+	if scene == nil then
+		return nil
+	end
+	local function try(fn)
+		local ok, value = pcall(fn)
+		if ok then
+			return value
+		end
+		return nil
+	end
+	local info = {
+		id = try(function() return string.format("%.0f", scene:getObjectID()) end),
+		template = try(function() return scene:getTemplateObjectPath() end),
+		name = try(function() return scene:getDisplayedName() end),
+		custom_name = try(function() return scene:getCustomObjectName() end),
+		game_object_type = try(function() return scene:getGameObjectType() end),
+		zone = try(function() return scene:getZoneName() end),
+		x = try(function() return scene:getWorldPositionX() end),
+		y = try(function() return scene:getWorldPositionY() end),
+		z = try(function() return scene:getWorldPositionZ() end),
+		parent_id = try(function()
+			local parent = scene:getParent()
+			local p = fresh_wrapper("SceneObject", parent)
+			return p and string.format("%.0f", p:getObjectID()) or nil
+		end),
+		container_size = try(function() return scene:getContainerObjectsSize() end),
+	}
+	local isCreature = wrapper_ok("CreatureObject", pointer)
+	if isCreature then
+		local creature = fresh_wrapper("CreatureObject", pointer)
+		if creature == nil then
+			return info
+		end
+		info.player = try(function() return scene:isPlayerCreature() end)
+		info.first_name = try(function() return creature:getFirstName() end)
+		info.level = try(function() return creature:getLevel() end)
+		info.posture = try(function() return creature:getPosture() end)
+		info.faction = try(function() return creature:getFaction() end)
+		info.cash = try(function() return creature:getCashCredits() end)
+		info.bank = try(function() return creature:getBankCredits() end)
+		info.in_combat = try(function() return creature:isInCombat() end)
+		info.dead = try(function() return creature:isDead() end)
+		info.ham = {}
+		for i = 0, 8, 3 do
+			info.ham[#info.ham + 1] = {
+				value = try(function() return creature:getHAM(i) end),
+				max = try(function() return creature:getMaxHAM(i) end),
+			}
+		end
+		info.slots = {}
+		for _, slot in ipairs({"inventory", "datapad", "bank", "hold_r", "hold_l", "chest2", "pants1"}) do
+			local slotted = try(function() return scene:getSlottedObject(slot) end)
+			if slotted ~= nil then
+				info.slots[slot] = (depth or 0) > 0 and describe(slotted, depth - 1)
+					or try(function() return string.format("%.0f", fresh_wrapper("SceneObject", slotted):getObjectID()) end)
+			end
+		end
+	end
+	if (depth or 0) > 0 and (info.container_size or 0) > 0 then
+		info.contents = {}
+		for i = 0, math.min(info.container_size, 50) - 1 do
+			local child = try(function() return scene:getContainerObject(i) end)
+			if child ~= nil then
+				info.contents[#info.contents + 1] = describe(child, depth - 1)
+			end
+		end
+		if info.container_size > 50 then
+			info.contents_truncated = info.container_size - 50
+		end
+	end
+	return info
+end
+
+-- Values a snippet returns, made JSON-safe: pointers become descriptions.
+local function plain(value, seen, depth)
+	local kind = type(value)
+	if kind == "nil" or kind == "boolean" or kind == "number" or kind == "string" then
+		return value
+	end
+	if kind == "userdata" then
+		return describe(value, 0) or tostring(value)
+	end
+	if kind == "table" then
+		if seen[value] or depth > MAX_EVAL_DEPTH then
+			return "<" .. tostring(value) .. ">"
+		end
+		seen[value] = true
+		local out = {}
+		for key, item in pairs(value) do
+			if type(key) == "string" or type(key) == "number" then
+				out[key] = plain(item, seen, depth + 1)
+			end
+		end
+		return out
+	end
+	return "<" .. kind .. ">"
+end
+
+local function eval_target(target)
+	if type(target) == "userdata" then
+		return target
+	end
+	if type(target) == "number" then
+		target = string.format("%.0f", target)
+	end
+	local pointer = resolve(target)
+	return pointer
+end
+
+local function write_eval_result(id, payload)
+	local file = io.open(EVAL_DIR .. id .. ".json", "w")
+	if file == nil then
+		return finish({ok = false, error = "eval_io", action = "eval", id = id})
+	end
+	payload.id = id
+	file:write(json_encode(payload))
+	file:close()
+	return finish({ok = payload.ok, action = "eval", id = id})
+end
+
+function DungeonMaster:eval(id, ...)
+	id = unescape(id)
+	if type(id) ~= "string" or not id:match(EVAL_ID) then
+		return finish({ok = false, error = "bad_argument", field = "id", action = "eval"})
+	end
+	local opts = {mode = "change"}
+	for _, value in ipairs({...}) do
+		local text = unescape(value)
+		if text == "mode=read" then
+			opts.mode = "read"
+		elseif text == "dangerous=1" then
+			opts.dangerous = true
+		elseif text == "destructive=1" then
+			opts.destructive = true
+		elseif text == "allow_protected=1" then
+			opts.allow_protected = true
+		elseif type(text) == "string" and text:sub(1, 8) == "protect=" then
+			opts.protect = {}
+			for name in text:sub(9):gmatch("[^,]+") do
+				opts.protect[name:lower()] = true
+			end
+		else
+			local key, number = type(text) == "string" and text:match("^(%a+_budget)=(%d+)$")
+			if key then
+				opts[key] = tonumber(number)
+			end
+		end
+	end
+	local source = io.open(EVAL_DIR .. id .. ".lua", "r")
+	if source == nil then
+		return write_eval_result(id, {ok = false, error = "eval_not_found"})
+	end
+	local code = source:read("*a")
+	source:close()
+
+	self._callBudget = {
+		spawn = tonumber(opts.spawn_budget) or limit_of(KEY_SPAWN_LIMIT, DEFAULT_SPAWN_LIMIT),
+		item = tonumber(opts.item_budget) or limit_of(KEY_ITEM_LIMIT, DEFAULT_ITEM_LIMIT),
+	}
+	local output = {}
+	local env = {}
+	for _, name in ipairs({"CreatureObject", "AiAgent", "SceneObject", "TangibleObject", "PlayerObject"}) do
+		env[name] = eval_constructor(name, _G[name], opts)
+	end
+	local function spawn_guard(real)
+		return function(...)
+			if opts.mode == "read" then
+				error({ok = false, error = "read_only", method = "spawn"})
+			end
+			charge_or_error("spawn")
+			return real(...)
+		end
+	end
+	if type(spawnMobile) == "function" then env.spawnMobile = spawn_guard(spawnMobile) end
+	if type(spawnSceneObject) == "function" then env.spawnSceneObject = spawn_guard(spawnSceneObject) end
+	if type(spawnEventMobile) == "function" then env.spawnEventMobile = spawn_guard(spawnEventMobile) end
+	if type(giveItem) == "function" then
+		env.giveItem = function(...)
+			if opts.mode == "read" then
+				error({ok = false, error = "read_only", method = "giveItem"})
+			end
+			charge_or_error("item")
+			return giveItem(...)
+		end
+	end
+	env.destroyBuilding = function(oid, ...)
+		if opts.mode == "read" or (not opts.destructive and not object_is_tagged(oid)) then
+			error({ok = false, error = "destructive_refused", id = oid})
+		end
+		return destroyBuilding(oid, ...)
+	end
+	env.print = function(...)
+		local parts = {}
+		for i = 1, select("#", ...) do
+			parts[#parts + 1] = tostring(select(i, ...))
+		end
+		if #output < 200 then
+			output[#output + 1] = table.concat(parts, " ")
+		end
+	end
+	env.inspect = function(target, depth)
+		local pointer = eval_target(target)
+		if pointer == nil then
+			return nil
+		end
+		return describe(pointer, math.min(tonumber(depth) or 1, 3))
+	end
+	env.find = function(target)
+		return eval_target(target)
+	end
+	env.datatable = function(path, first, count)
+		if type(dmReadDataTable) ~= "function" then
+			error({ok = false, error = "not_available", binding = "dmReadDataTable"})
+		end
+		return dmReadDataTable(path, tonumber(first) or 0, tonumber(count) or 100)
+	end
+	env.str = function(stringId)
+		if type(getStringId) ~= "function" then
+			error({ok = false, error = "not_available", binding = "getStringId"})
+		end
+		return getStringId(stringId)
+	end
+	local hidden = {os = true, io = true, debug = true, _G = true, load = true, loadfile = true, dofile = true, require = true}
+	if opts.dangerous then
+		env.os = os
+		env.io = io
+		hidden = {_G = true, debug = true}
+	end
+	setmetatable(env, {
+		__index = function(_, key)
+			if hidden[key] then
+				return nil
+			end
+			local value = _G[key]
+			if opts.mode == "read" and type(value) == "function" and matches_any(key, MUTATING_GLOBAL) then
+				return function()
+					error({ok = false, error = "read_only", method = key})
+				end
+			end
+			return value
+		end,
+	})
+	local chunk, compileError = load(code, "=gm_eval", "t", env)
+	if chunk == nil then
+		self._callBudget = nil
+		return write_eval_result(id, {ok = false, error = "syntax_error", message = tostring(compileError)})
+	end
+	local budget = tonumber(opts.instruction_budget) or DEFAULT_INSTRUCTION_BUDGET
+	debug.sethook(function()
+		debug.sethook()
+		error({ok = false, error = "instruction_budget"})
+	end, "", budget)
+	local results = table.pack(pcall(chunk))
+	debug.sethook()
+	self._callBudget = nil
+	if not results[1] then
+		local err = results[2]
+		local payload = type(err) == "table" and err or {ok = false, error = "script_error", message = tostring(err)}
+		payload.ok = false
+		payload.output = output
+		audit("eval", {id = id, mode = opts.mode, ok = false, error = payload.error})
+		return write_eval_result(id, payload)
+	end
+	local values = {}
+	for i = 2, results.n do
+		values[#values + 1] = plain(results[i], {}, 0)
+	end
+	audit("eval", {id = id, mode = opts.mode, ok = true, bytes = #code})
+	return write_eval_result(id, {ok = true, mode = opts.mode, results = values, output = output})
 end
 
 -- A reload re-runs this file on the thread that next touches Lua.

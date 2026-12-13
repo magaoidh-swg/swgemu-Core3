@@ -51,6 +51,16 @@ Each of these cost real debugging time here. Check the list before writing Lua.
   `getContainerObject(i)` although `getContainerObjectsSize()` counts it. Do not find
   an object by scanning a container: store its object id in screenplay data and look
   it up with `getSceneObject(oid)`, which loads it.
+- **`SceneObject(p)`, `CreatureObject(p)` and the other wrappers return one shared
+  object per type** (`managers/object/object_manager.lua`): the next call repoints
+  every earlier result. Keep a wrapper only until the next call of the same kind, or
+  build your own with `LuaSceneObject(p)`. A wrapper of the wrong type
+  (`CreatureObject(inventory)`) is an assertion that aborts the server, not a Lua
+  error; check the type first (`dmObjectKinds(p)` in the fork).
+- **engine3 `File::exists()` is false until the file is opened** (it tests the file
+  descriptor). Probe a path with `fopen`, or open it through a `FileReader` first,
+  as stock code does. This kept every `custom_scripts/managers` override from loading
+  until it was fixed.
 - **Object ids are 15-digit numbers.** Format with `string.format("%.0f", oid)`;
   plain concatenation prints exponent form and breaks keys.
 - **Console debugging:** `runLuaFunction Module:fn:arg1:arg2` (string args, the

@@ -16,7 +16,11 @@
 #include "server/zone/managers/planet/PlanetManager.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/managers/weather/WeatherManager.h"
+#include "server/chat/AgentChat.h"
+#include "templates/manager/TemplateManager.h"
+#include "templates/datatables/DataTableIff.h"
 #include "server/zone/objects/creature/CreatureObject.h"
+#include "server/zone/objects/creature/ai/AiAgent.h"
 #include "server/zone/objects/creature/buffs/Buff.h"
 #include "server/zone/objects/creature/buffs/BuffType.h"
 #include "server/zone/objects/player/PlayerObject.h"
@@ -337,6 +341,146 @@ int DirectorManager::dmPlayerExists(lua_State* L) {
 	auto zoneServer = ServerCore::getZoneServer();
 
 	lua_pushboolean(L, zoneServer != nullptr && !name.isEmpty() && zoneServer->getPlayerManager()->getObjectID(name) != 0);
+
+	return 1;
+}
+
+// dmReadDataTable(path, firstRow, maxRows): a client datatable from the TRE
+// files, for the game master's eval (#22). Returns { columns = {...},
+// rows = { {col = value, ...}, ... }, total = n }, or nil and a reason.
+int DirectorManager::dmReadDataTable(lua_State* L) {
+	int args = lua_gettop(L);
+
+	if (args < 1 || !lua_isstring(L, 1)) {
+		lua_pushnil(L);
+		lua_pushstring(L, "usage: dmReadDataTable(path, firstRow, maxRows)");
+		return 2;
+	}
+
+	String path = lua_tostring(L, 1);
+	int firstRow = args >= 2 && lua_isnumber(L, 2) ? (int)lua_tointeger(L, 2) : 0;
+	int maxRows = args >= 3 && lua_isnumber(L, 3) ? (int)lua_tointeger(L, 3) : 100;
+
+	if (!path.beginsWith("datatables/") || !path.endsWith(".iff") || path.contains("..")) {
+		lua_pushnil(L);
+		lua_pushstring(L, "path must be datatables/....iff");
+		return 2;
+	}
+
+	if (firstRow < 0)
+		firstRow = 0;
+
+	if (maxRows < 1 || maxRows > 1000)
+		maxRows = 1000;
+
+	IffStream* iffStream = TemplateManager::instance()->openIffFile(path);
+
+	if (iffStream == nullptr) {
+		lua_pushnil(L);
+		lua_pushstring(L, "not found");
+		return 2;
+	}
+
+	DataTableIff dtiff;
+	dtiff.readObject(iffStream);
+	delete iffStream;
+
+	int columns = dtiff.getTotalColumns();
+	int total = dtiff.getTotalRows();
+
+	lua_newtable(L);
+
+	lua_newtable(L);
+	for (int c = 0; c < columns; ++c) {
+		lua_pushstring(L, dtiff.getColumnNameByIndex(c).toCharArray());
+		lua_rawseti(L, -2, c + 1);
+	}
+	lua_setfield(L, -2, "columns");
+
+	lua_newtable(L);
+	int out = 0;
+
+	for (int r = firstRow; r < total && out < maxRows; ++r) {
+		const DataTableRow* row = dtiff.getRow(r);
+
+		if (row == nullptr)
+			continue;
+
+		lua_newtable(L);
+
+		for (int c = 0; c < columns && c < row->getCellsSize(); ++c) {
+			const DataTableCell* cell = row->getCell(c);
+
+			if (cell == nullptr)
+				continue;
+
+			try {
+				switch (cell->getType()) {
+				case 's': { String v; cell->getValue(v); lua_pushstring(L, v.toCharArray()); break; }
+				case 'i': { int v; cell->getValue(v); lua_pushinteger(L, v); break; }
+				case 'h': { uint32 v; cell->getValue(v); lua_pushinteger(L, v); break; }
+				case 'f': { float v; cell->getValue(v); lua_pushnumber(L, v); break; }
+				case 'b': { bool v; cell->getValue(v); lua_pushboolean(L, v); break; }
+				default: lua_pushnil(L); break;
+				}
+			} catch (const Exception&) {
+				lua_pushnil(L);
+			}
+
+			lua_setfield(L, -2, dtiff.getColumnNameByIndex(c).toCharArray());
+		}
+
+		lua_rawseti(L, -2, ++out);
+	}
+	lua_setfield(L, -2, "rows");
+
+	lua_pushinteger(L, total);
+	lua_setfield(L, -2, "total");
+
+	return 1;
+}
+
+// dmAgentEvent(text): puts a server event in the agent chat inbox (#24).
+// Returns true when queued; false when agent chat is off or not polled.
+int DirectorManager::dmAgentEvent(lua_State* L) {
+	if (lua_gettop(L) < 1 || !lua_isstring(L, 1)) {
+		lua_pushboolean(L, false);
+		return 1;
+	}
+
+	lua_pushboolean(L, AgentChat::instance()->postEvent(lua_tostring(L, 1)));
+
+	return 1;
+}
+
+// dmObjectKinds(pointer): which Lua wrappers accept this object, as
+// {scene, tangible, creature, ai, player_object}. Core3's wrappers dynamic_cast
+// and assert (an abort, not a Lua error) on the wrong type, so the game master's
+// checked wrappers ask here first, with the same casts (openclaw-swg #22).
+int DirectorManager::dmObjectKinds(lua_State* L) {
+	if (lua_gettop(L) < 1 || (!lua_islightuserdata(L, 1) && !lua_isuserdata(L, 1))) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	SceneObject* object = (SceneObject*) lua_touserdata(L, 1);
+
+	if (object == nullptr) {
+		lua_pushnil(L);
+		return 1;
+	}
+
+	lua_newtable(L);
+	lua_pushboolean(L, true);
+	lua_setfield(L, -2, "scene");
+	lua_pushboolean(L, dynamic_cast<TangibleObject*>(object) != nullptr);
+	lua_setfield(L, -2, "tangible");
+	lua_pushboolean(L, dynamic_cast<CreatureObject*>(object) != nullptr);
+	lua_setfield(L, -2, "creature");
+	lua_pushboolean(L, dynamic_cast<AiAgent*>(object) != nullptr);
+	lua_setfield(L, -2, "ai");
+	lua_pushboolean(L, dynamic_cast<PlayerObject*>(object) != nullptr);
+	lua_setfield(L, -2, "player_object");
 
 	return 1;
 }

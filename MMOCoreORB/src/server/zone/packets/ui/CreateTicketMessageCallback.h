@@ -8,6 +8,7 @@
 #ifndef CREATETICKETMESSAGECALLBACK_H_
 #define CREATETICKETMESSAGECALLBACK_H_
 
+#include "server/chat/AgentChat.h"
 #include "server/zone/packets/MessageCallback.h"
 #include "server/zone/managers/holocron/HolocronManager.h"
 
@@ -41,6 +42,14 @@ public:
 
 		HolocronManager* holocronManager = server->getHolocronManager();
 		holocronManager->submitTicket(client, ticketBody);
+
+		// The game master sees help tickets too (openclaw-swg #24).
+		String ticketText = ticketBody.toString();
+
+		if (ticketText.length() > 400)
+			ticketText = ticketText.subString(0, 400);
+
+		AgentChat::instance()->postEvent("event ticket: " + playerName + " filed a help ticket: " + ticketText);
 	}
 };
 

@@ -21,7 +21,11 @@ map behind it: which kind of setting each thing is, and the traps.
    resource, mission, player_creation, planet, frs; Core3 itself does faction). A
    manager not in that list needs the one-line hook first. FactionManager runs the
    custom file in a fresh Lua state: `dofile` the stock file, then adjust.
-3. **`Core3.*` config keys** (`bin/conf/config.lua` + the deployment's
+   The game master's lasting overrides go after that, in
+   `custom_scripts/agent/managers/<same path>` on the agent's volume (swg-dm
+   `swg_override`), and its `Core3.*` lines in `custom_scripts/agent/config/config-gm.lua`,
+   which the image's entrypoint appends to `config-local.lua` after checking it runs on
+   an empty `Core3` table.3. **`Core3.*` config keys** (`bin/conf/config.lua` + the deployment's
    `config-local.lua`): feature switches and a few limits. Read once and cached by
    many getters: restart to apply.
 

@@ -20,7 +20,7 @@ Each system has a Why / What / How doc in [docs/](docs/README.md).
 |---|---|---|
 | Companions | Call another character of your account; the server drives it at your side | [docs/systems/companions.md](docs/systems/companions.md) |
 | Portable trainer droid | A datapad entry calls a droid that trains every profession but Jedi | [docs/systems/portable-trainer.md](docs/systems/portable-trainer.md) |
-| Dungeon master | The agent's Lua control module, item stat setters, group join, fixed weather | [docs/systems/dungeon-master.md](docs/systems/dungeon-master.md) |
+| Dungeon master | The agent's Lua control module and eval (Lua with JSON results), server events to the agent, agent manager overrides, item stat setters, group join, fixed weather | [docs/systems/dungeon-master.md](docs/systems/dungeon-master.md) |
 | Tells to the agent | Staff `/tell` the agent; a REST API carries the tells | [docs/systems/agent-chat.md](docs/systems/agent-chat.md) |
 | Server rates and profile | `Core3.Rates.*` and a Lua profile: fast progression, generous loot and crafting, the village in 3-day phases, features on | [docs/systems/server-rates.md](docs/systems/server-rates.md) |
 | Headless client | `core3client`, kept as the in-game test tool | [docs/tooling/headless-client.md](docs/tooling/headless-client.md) |

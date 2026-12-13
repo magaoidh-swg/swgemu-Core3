@@ -9,7 +9,7 @@ What this fork of Core3 adds, how it is built, and how new work is done. Start a
 |---|---|
 | Companions: other characters of the account, driven by the server | [systems/companions.md](systems/companions.md) |
 | Portable trainer droid | [systems/portable-trainer.md](systems/portable-trainer.md) |
-| Dungeon master: the agent's control module, item stats, group join, weather | [systems/dungeon-master.md](systems/dungeon-master.md) |
+| Dungeon master: the agent's control module and eval, server events, agent overrides, item stats, group join, weather | [systems/dungeon-master.md](systems/dungeon-master.md) |
 | Tells to the agent | [systems/agent-chat.md](systems/agent-chat.md) |
 | Server rates and profile (fast progression for 1-5 players) | [systems/server-rates.md](systems/server-rates.md) |
 

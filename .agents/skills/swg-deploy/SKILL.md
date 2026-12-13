@@ -77,6 +77,10 @@ Otherwise build from the new ref; the live server should run exactly the
 2. In WSL from a clean clone: `bash scripts/release.sh swg-dm`, then from Windows
    `gh release create swg-dm-v<ver> <tgz> <tgz>.sha256 --repo magaoidh-swg/openclaw-swg --target main`.
 3. In `pjmagee/unraid`, set `installedVersion` in `apps/OpenClaw/patches/MANIFEST.json`.
+   New tools also go in the swgemu agent's `tools.allow` (and the main agent's
+   `tools.deny`) in `apps/OpenClaw/openclaw.json`, and in `workspace-swgemu/AGENTS.md`.
+   Live: `docker exec OpenClaw openclaw config set agents.entries.swgemu.tools.allow '[...]' --strict-json`
+   (check the path with `config get` first; entries is a map keyed by agent id).
 4. Install on Tower. `apps/OpenClaw/deploy.sh` without `--apply` is a dry run; its
    apply rewrites the whole live OpenClaw config from git and reverts the owner's live
    edits. Unless the dry run's config change is yours alone, install just the plugin:

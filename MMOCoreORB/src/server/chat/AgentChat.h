@@ -95,6 +95,13 @@ public:
 	// sent unless all of it fits.
 	int reply(const String& to, const String& body);
 
+	// A server event for the agent (#24): queued as a message from EVENT_SENDER,
+	// with no account and admin level 0, only while the agent polls. False when
+	// agent chat is off or the agent is not connected.
+	bool postEvent(const String& text);
+
+	constexpr static const char* EVENT_SENDER = "Server";
+
 	// Splits text into one-line parts of at most partChars UTF-16 units: short
 	// lines are packed together, long ones cut at whitespace where possible.
 	static std::vector<std::u16string> split(const std::u16string& text, size_t partChars);

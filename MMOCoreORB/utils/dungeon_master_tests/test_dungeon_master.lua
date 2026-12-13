@@ -762,6 +762,55 @@ check(hook == nil, "instruction hook is removed")
 local sentinel = "still-here"
 check(sentinel == "still-here", "call restores the caller environment")
 
+
+-- Game master eval (openclaw-swg #22, #23)
+os.execute("mkdir -p /tmp/gm-eval")
+local function run_eval(id, code, ...)
+	local file = io.open("/tmp/gm-eval/" .. id .. ".lua", "w")
+	file:write(code)
+	file:close()
+	DungeonMaster:eval(id, ...)
+	local result = io.open("/tmp/gm-eval/" .. id .. ".json", "r")
+	local text = result and result:read("*a")
+	if result then result:close() end
+	return text and decode(text) or {}
+end
+
+local values = run_eval("t_values", "print('hello', 2) return 1 + 1, {a = 'b'}")
+check(values.ok == true, "eval returns ok")
+check(values.results and values.results[1] == 2, "eval returns the first value")
+check(values.results and values.results[2] and values.results[2].a == "b", "eval returns a table value")
+check(values.output and values.output[1] == "hello\t2" or values.output[1] == "hello 2", "eval captures print")
+
+local readGive = run_eval("t_read", "giveItem(1, 'x', -1) return 'gave'", "mode=read")
+check(readGive.ok == false and readGive.error == "read_only", "read mode refuses giveItem")
+
+setQuestStatus = setQuestStatus or function() end
+local readGlobal = run_eval("t_read2", "return setQuestStatus('a', 'b')", "mode=read")
+check(readGlobal.ok == false and readGlobal.error == "read_only", "read mode refuses a mutating global")
+
+local hiddenIo = run_eval("t_io", "return io == nil and os == nil")
+check(hiddenIo.ok == true and hiddenIo.results[1] == true, "eval hides io and os")
+
+local loop = run_eval("t_loop", "while true do end", "instruction_budget=500")
+check(loop.ok == false and loop.error == "instruction_budget", "eval cuts off an endless loop")
+check(debug.gethook() == nil, "eval removes the instruction hook")
+
+local bad = run_eval("t_syntax", "return (")
+check(bad.ok == false and bad.error == "syntax_error", "eval reports a syntax error")
+
+-- A creature wrapper on a non-creature aborts Core3; dmObjectKinds decides first.
+local savedKinds = dmObjectKinds
+dmObjectKinds = function(pointer) return {scene = true, tangible = true} end
+fakePointer = io.stdout -- any userdata
+local wrongType = run_eval("t_kind", "return CreatureObject(fakePointer)")
+check(wrongType.ok == false and wrongType.error == "wrong_type", "eval refuses a creature wrapper on an item (dmObjectKinds)")
+dmObjectKinds = savedKinds
+fakePointer = nil
+
+local badId = decode(DungeonMaster:eval("../etc/passwd"))
+check(badId.ok == false and badId.error == "bad_argument", "eval refuses a path as id")
+
 if failures == 0 then
 	realPrint("ok " .. "dungeon master tests")
 else

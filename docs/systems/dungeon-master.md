@@ -25,6 +25,25 @@ safe, scriptable control surface.
   out, with no invite window.
 - **Fixed weather.** `WeatherManager::setFixedWeather` holds a planet's weather at
   one value (0 clear to 4 worst) with no automatic changes.
+- **Game master eval (openclaw-swg #22).** `DungeonMaster:eval:<id>:<options>` runs the
+  Lua snippet in `/tmp/gm-eval/<id>.lua` in the module's sandbox and writes the
+  return values, as JSON, to `<id>.json`, so the agent gets real results instead of
+  log lines. Pointers come back as object descriptions. Modes: `mode=read` refuses
+  every state-changing method and global; `dangerous=1` adds `os` and `io`;
+  `destructive=1` allows database deletes. `protect=A,B` names characters that can
+  only be read unless `allow_protected=1`. An instruction budget stops runaway
+  loops. Helpers in the snippet: `inspect(target, depth)`, `find(target)`,
+  `datatable(path, first, count)` (client datatables, through the C++ binding
+  `dmReadDataTable`) and `str("@file:key")`.
+- **Server events to the agent (openclaw-swg #24).** `custom_scripts/screenplays/gm_events/`
+  posts logins, logouts, badges, deaths, city landings and a "dm turn" every two
+  hours while someone is online, and `CreateTicketMessageCallback` posts help
+  tickets, as AgentChat messages from `Server` (`dmAgentEvent`, AgentChat
+  `postEvent`). Nothing is queued while the agent is not polling.
+- **Agent overrides (openclaw-swg #23).** After a manager's stock config and the fork's profile,
+  `ServerRates::runCustomManagerConfig` also runs
+  `custom_scripts/agent/managers/<file>`, the agent's own lasting overrides on its
+  volume.
 
 ## How
 
@@ -35,6 +54,10 @@ safe, scriptable control surface.
 | Bindings (C++, no Lua equivalent) | `MMOCoreORB/src/server/zone/managers/director/DungeonMasterBindings.cpp`, `DirectorManager.cpp`/`.h` |
 | Item stat setters (C++) | `objects/tangible/**/Lua*Object.*` and the matching `.idl` getters and setters |
 | Fixed weather (C++) | `managers/weather/WeatherManager.idl`, `WeatherManagerImplementation.cpp` |
+| Eval (Lua) | `dungeon_master.lua`, section "Game master eval" |
+| Datatable reads and events (C++) | `dmReadDataTable`, `dmAgentEvent` in `DungeonMasterBindings.cpp`; `AgentChat::postEvent`; `CreateTicketMessageCallback.h` |
+| Server events (Lua) | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/gm_events/gm_events.lua` |
+| Agent overrides | `ServerRates::runCustomManagerConfig` in `server/zone/managers/ServerRates.h` |
 
 The module loads from `custom_scripts/screenplays/screenplays.lua`. The deployed
 image replaces that file and must keep the include line. The agent that calls it

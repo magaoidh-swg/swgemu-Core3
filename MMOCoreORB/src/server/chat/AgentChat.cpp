@@ -211,3 +211,30 @@ int AgentChat::reply(const String& to, const String& body) {
 
 	return (int)parts.size();
 }
+
+bool AgentChat::postEvent(const String& text) {
+	if (getName().isEmpty() || text.isEmpty())
+		return false;
+
+	AgentChatMessage message;
+	message.from = EVENT_SENDER;
+	message.text = text.length() > MAX_REPLY_CHARS ? text.subString(0, MAX_REPLY_CHARS) : text;
+	message.time = (uint32)::time(nullptr);
+
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+
+		if (!isConnectedLocked())
+			return false;
+
+		message.id = nextId++;
+		queue.push_back(message);
+
+		while (queue.size() > MAX_QUEUE)
+			queue.pop_front();
+	}
+
+	arrived.notify_all();
+
+	return true;
+}

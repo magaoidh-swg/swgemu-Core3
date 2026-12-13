@@ -186,6 +186,9 @@ namespace server {
 		static int dmRemoveBuff(lua_State* L);
 		static int dmSetWeather(lua_State* L);
 		static int dmPlayerExists(lua_State* L);
+		static int dmReadDataTable(lua_State* L);
+		static int dmAgentEvent(lua_State* L);
+		static int dmObjectKinds(lua_State* L);
 		static int forceGroupLeave(lua_State* L);
 		static int getAccountCharacters(lua_State* L);
 		static int spawnCompanion(lua_State* L);

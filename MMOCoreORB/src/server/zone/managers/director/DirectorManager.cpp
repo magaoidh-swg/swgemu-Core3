@@ -462,6 +462,9 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("dmRemoveBuff", dmRemoveBuff);
 	luaEngine->registerFunction("dmSetWeather", dmSetWeather);
 	luaEngine->registerFunction("dmPlayerExists", dmPlayerExists);
+	luaEngine->registerFunction("dmReadDataTable", dmReadDataTable);
+	luaEngine->registerFunction("dmAgentEvent", dmAgentEvent);
+	luaEngine->registerFunction("dmObjectKinds", dmObjectKinds);
 	luaEngine->registerFunction("getAccountCharacters", getAccountCharacters);
 	luaEngine->registerFunction("spawnCompanion", spawnCompanion);
 	luaEngine->registerFunction("dismissCompanion", dismissCompanion);
