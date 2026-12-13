@@ -34,7 +34,9 @@ with no client connection and drives it:
 - equips weapons and armour the owner puts in its inventory;
 - put away when the owner mounts and returned on dismount;
 - death without cloning, revived by the owner;
-- dismissed and saved when the owner logs out, disconnects or changes planet.
+- dismissed and saved when the owner logs out, disconnects or changes planet;
+- can be called right after its own logout: a character still link dead in the world
+  (logged off outside a safe area) has its logout finished by the call.
 
 Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3).
 

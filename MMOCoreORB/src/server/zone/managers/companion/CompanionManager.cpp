@@ -887,13 +887,32 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	if (!ownsCharacter(ownerGhost->getAccountID(), characterOid, zoneServer->getGalaxyID()))
 		return "character not found";
 
-	if (companion->getClient() != nullptr || companion->getZone() != nullptr)
+	if (companion->getClient() != nullptr)
 		return "already in the world or has a client";
 
 	{
 		Locker lock(companion);
 
-		if (companion->getClient() != nullptr || companion->getZone() != nullptr)
+		if (companion->getClient() != nullptr)
+			return "already in the world or has a client";
+
+		// A character logged off outside a safe area stays in the world, link
+		// dead, for Core3.PlayerObject.LinkDeadDelay (3 minutes). Its player has
+		// left, so finish that logout now. unload() drops this lock in leaveGroup:
+		// the dismissing mark refuses a second call meanwhile.
+		if (companion->getZone() != nullptr && ghost->isLinkDead() && !ghost->isServerControlled()) {
+			if (!beginDismissing(characterOid))
+				return "already called";
+
+			ghost->unload();
+			ghost->setOffline();
+			endDismissing(characterOid);
+
+			if (companion->getClient() != nullptr)
+				return "already in the world or has a client";
+		}
+
+		if (companion->getZone() != nullptr)
 			return "already in the world or has a client";
 
 		if (companion->isDead() || companion->isIncapacitated())
