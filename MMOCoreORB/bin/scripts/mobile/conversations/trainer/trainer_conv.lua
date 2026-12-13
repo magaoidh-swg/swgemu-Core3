@@ -1,4 +1,4 @@
-function createTrainerConversationTemplate(templateName, typeOfTrainer)
+function createTrainerConversationTemplate(templateName, typeOfTrainer, extraScreenIds)
 	trainerConvoTemplate = ConvoTemplate:new {
 		initialScreen = "",
 		templateType = "Lua",
@@ -157,6 +157,17 @@ function createTrainerConversationTemplate(templateName, typeOfTrainer)
 	}
 	trainerConvoTemplate:addScreen(companion_end);
 
+	-- Screens a trainer adds for itself, filled by the handler. The portable
+	-- trainer droid asks which profession first (choose_profession, pick_profession).
+	for _, screenId in ipairs(extraScreenIds or {}) do
+		trainerConvoTemplate:addScreen(ConvoScreen:new {
+			id = screenId,
+			leftDialog = "",
+			stopConversation = "false",
+			options = {}
+		})
+	end
+
 	addConversationTemplate(templateName, trainerConvoTemplate);
 end
 
@@ -198,3 +209,6 @@ createTrainerConversationTemplate("weaponsmithTrainerConvoTemplate", "trainer_we
 
 createTrainerConversationTemplate("fsTrainerConvoTemplate", "trainer_fs")
 createTrainerConversationTemplate("jediTrainerConvoTemplate", "trainer_jedi")
+
+-- The portable trainer droid (screenplays/portable_trainer): any profession but Jedi.
+createTrainerConversationTemplate("portableTrainerConvoTemplate", "trainer_portable", { "choose_profession", "pick_profession" })

@@ -2,6 +2,19 @@ trainerConvHandler = conv_handler:new {}
 
 function trainerConvHandler:getInitialScreen(pPlayer, pNpc, pConvTemplate)
 	local convoTemplate = LuaConversationTemplate(pConvTemplate)
+
+	-- The portable trainer droid asks which profession every time.
+	if (SkillTrainer:getTemplateTrainerType(pConvTemplate) == SkillTrainer.PORTABLE_TYPE) then
+		deleteStringData(SkillTrainer:portableChoiceKey(pPlayer, pNpc))
+		return convoTemplate:getScreen("choose_profession")
+	end
+
+	return self:getTrainerScreen(pPlayer, pNpc, pConvTemplate)
+end
+
+-- The first screen of a trainer of one profession.
+function trainerConvHandler:getTrainerScreen(pPlayer, pNpc, pConvTemplate)
+	local convoTemplate = LuaConversationTemplate(pConvTemplate)
 	local trainerType = SkillTrainer:getTrainerType(pPlayer, pNpc, pConvTemplate)
 	local prereqSkills = SkillTrainer:getPrerequisiteTrainerSkills(trainerType)
 
@@ -19,6 +32,24 @@ end
 function trainerConvHandler:runScreenHandlers(pConvTemplate, pPlayer, pNpc, selectedOption, pConvScreen)
 	local screen = LuaConversationScreen(pConvScreen)
 	local screenID = screen:getScreenID()
+
+	-- Portable trainer droid: the list of professions, then the chosen
+	-- profession's trainer from its first screen on.
+	if (screenID == "choose_profession") then
+		return self:handleChooseProfessionScreen(pPlayer, pConvScreen)
+	elseif (screenID == "pick_profession") then
+		local professions = SkillTrainer:getPortableProfessions(pPlayer)
+		local chosen = professions[math.floor(selectedOption + 1)]
+
+		if (chosen == nil) then
+			return self:handleChooseProfessionScreen(pPlayer, pConvScreen)
+		end
+
+		writeStringData(SkillTrainer:portableChoiceKey(pPlayer, pNpc), chosen)
+		pConvScreen = self:getTrainerScreen(pPlayer, pNpc, pConvTemplate)
+		screen = LuaConversationScreen(pConvScreen)
+		screenID = screen:getScreenID()
+	end
 
 	local trainerType = SkillTrainer:getTrainerType(pPlayer, pNpc, pConvTemplate)
 	local playerID = SceneObject(pPlayer):getObjectID()
@@ -133,6 +164,31 @@ function trainerConvHandler:runScreenHandlers(pConvTemplate, pPlayer, pNpc, sele
 	end
 
 	return pConvScreen
+end
+
+-- The portable trainer droid's first screen: one option per profession the
+-- player can train, in SkillTrainer:getPortableProfessions order.
+function trainerConvHandler:handleChooseProfessionScreen(pPlayer, pConvScreen)
+	local screen = LuaConversationScreen(pConvScreen)
+	local pClone = screen:cloneScreen()
+	local clone = LuaConversationScreen(pClone)
+	local professions = SkillTrainer:getPortableProfessions(pPlayer)
+
+	clone:removeAllOptions()
+
+	if (#professions == 0) then
+		clone:setCustomDialogText("I have nothing left to teach you.")
+		clone:setStopConversation(true)
+		return pClone
+	end
+
+	clone:setCustomDialogText("Greetings. I carry the lessons of every profession trainer. Which profession would you like to train?")
+
+	for i = 1, #professions, 1 do
+		clone:addOption(SkillTrainer:getProfessionLabel(professions[i]), "pick_profession")
+	end
+
+	return pClone
 end
 
 function trainerConvHandler:addSkillResponses(pConvScreen, skillList, stringTable, optionTag)
