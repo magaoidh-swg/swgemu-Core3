@@ -32,6 +32,13 @@ Each of these cost real debugging time here. Check the list before writing Lua.
   `addConversationTemplate` for that one call. Stock templates cannot be changed from
   `custom_scripts`.
 - `registerScreenPlay("Name", true)` calls `Name:start()` at load.
+- **Manager configs are not screenplays.** `scripts/managers/*.lua` are run once by
+  their C++ manager in a private Lua state and read as globals. Override them from
+  `custom_scripts/managers/<same path>` (skill `swg-tuning`), not from a screenplay.
+- **Screenplay tables can be retuned after they load**, e.g.
+  `VillageJediManagerTownship.VILLAGE_PHASE_DURATION = ...` in a custom screenplay.
+  Values already used at load (a scheduled server event) keep the old value until
+  rescheduled.
 
 ## C++ from Lua
 
@@ -47,7 +54,12 @@ Each of these cost real debugging time here. Check the list before writing Lua.
 - **Object ids are 15-digit numbers.** Format with `string.format("%.0f", oid)`;
   plain concatenation prints exponent form and breaks keys.
 - **Console debugging:** `runLuaFunction Module:fn:arg1:arg2` (string args, the
-  module table is `self`). It prints `not defined` for a missing function.
+  module table is `self`). It prints `not defined` for a missing function. Right
+  after startup, `reloadscreenplays` can take a minute while screenplays are still
+  starting; "not defined" then means "not loaded yet".
+- **C++ reads of config.** `ConfigManager` flattens nested tables:
+  `Core3.Rates = { X = 1 }` is read as `"Core3.Rates.X"`. Many getters cache the
+  value on first read.
 
 ## Templates and objects
 

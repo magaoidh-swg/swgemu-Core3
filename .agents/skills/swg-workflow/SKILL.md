@@ -75,3 +75,4 @@ the local test server; PR merged; deployed; issue Done.
 - `swg-build-test`: building in WSL, the local test server and the headless client.
 - `swg-core3-lua`: Core3 Lua pitfalls that cost hours when missed.
 - `swg-deploy`: getting a merged change onto the live server and the agent.
+- `swg-tuning`: where every gameplay rate and feature switch lives, and how to change one.

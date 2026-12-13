@@ -15,6 +15,7 @@ the same files). Start with `swg-workflow` for any task here.
 | [`swg-build-test`](.agents/skills/swg-build-test/SKILL.md) | Building in WSL, Lua checks, the local test server, in-game tests with the headless client |
 | [`swg-core3-lua`](.agents/skills/swg-core3-lua/SKILL.md) | Core3 Lua and engine pitfalls: load order, wrappers, exceptions through pcall, unloaded containers, templates, link-dead sessions |
 | [`swg-deploy`](.agents/skills/swg-deploy/SKILL.md) | Getting merged work onto the live server and the OpenClaw agent |
+| [`swg-tuning`](.agents/skills/swg-tuning/SKILL.md) | Where every gameplay rate and feature switch lives, and how to change one |
 
 ## Always
 

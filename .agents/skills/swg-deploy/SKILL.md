@@ -50,8 +50,25 @@ of rebuilding.
 Server settings are environment variables in the `core3` service, applied by
 `core3/entrypoint.sh` at every start (README tables): character limits,
 `SWGPRECU_XP_MULTIPLIER` (default 10; live change until restart:
-`/server playermanager setxpmodifier <n>` from an admin character), companion mount
-mode, agent chat. Changing the entrypoint needs an image build.
+`/server playermanager setxpmodifier <n>` from an admin character),
+`SWGPRECU_SERVER_PROFILE` (`hyper`: the `Core3.Rates` block, spawn settings and
+feature switches of `docs/systems/server-rates.md`; `stock`: none of them),
+`SWGPRECU_ZONE_THREADS`, companion mount mode, agent chat. Changing the entrypoint
+needs an image build.
+
+- The entrypoint writes `conf/config-local.lua`. A parse error there drops the whole
+  file silently except for one log line (`ConfigManager failed to parse`): every
+  block must create the tables it indexes, and pass
+  `lua5.3 -e 'Core3 = {}' <block>` before it ships. After a deploy, grep the log
+  for that line.
+- Which values to choose and where each lives: skill `swg-tuning`.
+
+## Re-pinning without a rebuild
+
+When `magaoidh` is rewritten (a squash) or gains only docs, the image code is the
+same: tag the running image with the new ref and pin it, no rebuild or restart.
+Otherwise build from the new ref; the live server should run exactly the
+`magaoidh` head.
 
 ## The agent (openclaw-swg)
 
