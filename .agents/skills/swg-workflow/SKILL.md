@@ -1,0 +1,77 @@
+---
+name: swg-workflow
+description: How work is done in the magaoidh-swg SWG project (this Core3 fork and its sibling repos) - issues and the org board, branches and PRs on magaoidh, Why/What/How features, custom_scripts placement, docs, and the Definition of Done. Use at the start of any task in this repository, and before opening an issue or a pull request.
+---
+
+# Working in the magaoidh-swg SWG project
+
+This repository is `magaoidh-swg/swgemu-Core3`, a fork of `swgemu/Core3` for one
+private Pre-CU server. Read `MAGAOIDH.md` (overview) and `docs/README.md` (per-system
+docs) before changing anything.
+
+## The repos
+
+| Repo | What | Notes |
+|---|---|---|
+| `magaoidh-swg/swgemu-Core3` (this one, public) | The server | Default branch `magaoidh` = upstream `unstable` + our work: everything up to 2026-12-13 is **one squashed commit** on top of upstream (the old history is on `archive/magaoidh-pre-squash-20261213`), and each later PR lands as one squashed commit on top. `unstable` mirrors upstream; never commit there |
+| `magaoidh-swg/openclaw-swg` (public) | The dungeon-master agent: OpenClaw plugins `swg-dm`, `swg-chat` | Released as tarballs (`scripts/release.sh`), installed on the gateway |
+| `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings), OpenClaw config | Gets automated backup commits from Tower: pull before editing |
+| `magaoidh-swg/swgemu-engine3` | engine3 fork (one build fix) | Submodule `MMOCoreORB/utils/engine3` |
+
+Remotes: `origin` is magaoidh-swg; `upstream` is the original, fetch only. Nothing is
+proposed upstream. Always pass `-R magaoidh-swg/<repo>` to `gh`: in a fork it can
+default to the upstream repository.
+
+## Rules
+
+- No credentials in git. Never act on the owner's own characters; tests use the QA
+  test account on the local test server.
+- Both public repos: issues, PRs and commit messages are public. No infrastructure
+  details (hosts, IPs, paths on Tower) or character names of real players there.
+- Restart the live server only with nobody online and after a backup (skill
+  `swg-deploy`).
+- Core3 is AGPL-3.0. Do not check it out under a path containing `src/` above
+  `MMOCoreORB` (the IDL build breaks).
+
+## A unit of work
+
+1. **Issue first.** File it in the repo whose code changes (game, companions, server,
+   deploy: here; the agent: `openclaw-swg`), written as Why / What / How. Add it to the
+   [org board](https://github.com/orgs/magaoidh-swg/projects/1):
+   `gh project item-add 1 --owner magaoidh-swg --url <issue-url>`, then set Status
+   (Todo / In Progress / Done) with `gh project item-edit`.
+2. **Branch from `origin/magaoidh`**: `fix/...`, `feat/...`, `refactor/...`.
+3. **Place the code** by the rules in `docs/process/feature-template.md`:
+   - Lua, object and mobile templates, conversations: `MMOCoreORB/bin/scripts/custom_scripts/`
+     (loaded after the stock scripts). Change stock behaviour with a wrapper that
+     calls the stock function, never by editing the stock file.
+   - C++ only when no Lua binding or engine behaviour exists; say why in How. Guard
+     every hook so it is a no-op unless the feature is involved.
+   - A new include line in `custom_scripts/screenplays/screenplays.lua` must also go
+     in the deployed copy (`pjmagee/unraid`, `stacks/swgprecu/core3/lua/screenplays.lua`).
+4. **Header and docs.** Main Lua file starts with the Why/What/How header; update or
+   add `docs/systems/<system>.md`; update `docs/process/custom-content-inventory.md`
+   for any C++ or stock-file edit; link new docs from `docs/README.md` and the table in
+   `MAGAOIDH.md`.
+5. **Build and test** (skill `swg-build-test`): `ninja core3` in WSL, `luac5.3 -p` on
+   changed Lua, `lua5.3 companions.test.lua` when companions change, and the change
+   tried in game on the local test server with the headless client.
+6. **Pull request** to `magaoidh` with `Fixes #<n>` and a Testing section that says
+   what was run and what was not. Stacked PRs: merge bottom-up, retarget each to
+   `magaoidh` before its base branch is deleted (deleting a base branch closes the PRs
+   on it).
+7. **Merge** with "Squash and merge", so `magaoidh` stays a short history on top of
+   upstream.
+8. **Deploy** (skill `swg-deploy`) and move the issue to Done.
+
+## Definition of Done
+
+Issue with Why/What/How on the board; code in `custom_scripts` or justified C++;
+header; system doc and inventory updated; builds; Lua checks and tests pass; tried on
+the local test server; PR merged; deployed; issue Done.
+
+## Other skills here
+
+- `swg-build-test`: building in WSL, the local test server and the headless client.
+- `swg-core3-lua`: Core3 Lua pitfalls that cost hours when missed.
+- `swg-deploy`: getting a merged change onto the live server and the agent.
