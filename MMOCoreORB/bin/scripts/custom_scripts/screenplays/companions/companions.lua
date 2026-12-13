@@ -2,7 +2,8 @@
 --
 -- Why:  a player plays their other characters at their side, driven by the
 --       server, so one client and one person run a whole group.
--- What: a datapad entry per other character of the account (Call, Dismiss), the
+-- What: a datapad entry per other character of the account (Call, Dismiss,
+--       Character...: the companion's sheet in SUI lists), the
 --       owner's radial on a called companion, profiles, rotations, heals,
 --       profession actions and voice orders. The behaviour itself is the C++
 --       CompanionManager; this file asks for it.
@@ -720,12 +721,25 @@ function Companions.dismiss(pCompanion)
 	return ok and (result == true or result == 1)
 end
 
-function Companions.datapadEntries()
+-- The datapad entry's options. With `spawned` given, only those that apply:
+-- Call while the companion is away; Dismiss and Character... while it is out
+-- (#105, #107). Without it, all of them, so a selection made just before the
+-- state changed still finds its action.
+-- Character... lives here, not on the companion's radial: the client shows
+-- server-written labels only for radial ids 68 to 77 (SERVER_MENU1..10), and the
+-- companion radial uses all ten.
+function Companions.datapadEntries(spawned)
 	if not Companions.controllerReady() then return {} end
-	return {
-		{ id = 44, label = "Call", action = "call" },
-		{ id = 59, label = "Dismiss", action = "dismiss" },
-	}
+	local call = { id = 44, label = "Call", action = "call" }
+	local dismiss = { id = 59, label = "Dismiss", action = "dismiss" }
+	local character = nil
+	if Companions.binding("getCompanionSheet") ~= nil then
+		character = { id = 68, label = "Character...", action = "character" }
+	end
+	if spawned == false then return { call } end
+	local rows = spawned == true and { dismiss } or { call, dismiss }
+	if character ~= nil then table.insert(rows, character) end
+	return rows
 end
 
 -- Radial children use the client's server-menu ids 69 to 77 under root 68.
@@ -1006,6 +1020,176 @@ function Companions:equipCallback(pPlayer, pSui, eventIndex, args)
 		end
 	end)
 	if not ok then print("[Companions] equip: " .. tostring(err)) end
+end
+
+-- "Character...": the companion's character in SUI lists (#107), because the
+-- client's own skills, character sheet, abilities and journal windows only
+-- show the player's character. getCompanionSheet (C++) gives the sections;
+-- the same sheet is the companion's examine window (#106).
+
+-- "@stat_n:ranged_accuracy" -> "Ranged accuracy". SUI rows localize a bare
+-- "@file:id" but not one with text after it, so rows with a value are spelled out.
+function Companions.humanize(key)
+	if type(key) ~= "string" then return "" end
+	local id = key:match("^@[^:]+:(.+)$") or key
+	local text = id:gsub("_", " ")
+	return (text:gsub("^%l", string.upper))
+end
+
+-- The text of one sheet row in a SUI list.
+function Companions.sheetRowText(row)
+	if type(row) ~= "table" then return "" end
+	if row.value == nil or row.value == "" then return tostring(row.key) end
+	local key = tostring(row.key)
+	if key:sub(1, 1) == "@" then key = Companions.humanize(key) end
+	return key .. ": " .. tostring(row.value)
+end
+
+-- Professions in the order their first box appears, each with its boxes.
+function Companions.sheetProfessions(section)
+	local order, boxes = {}, {}
+	for _, row in ipairs(section and section.rows or {}) do
+		local group = row.group or row.key
+		if boxes[group] == nil then
+			boxes[group] = {}
+			table.insert(order, group)
+		end
+		table.insert(boxes[group], row.key)
+	end
+	return order, boxes
+end
+
+function Companions.sheetSection(sheet, id)
+	for _, section in ipairs(sheet or {}) do
+		if section.id == id then return section end
+	end
+	return nil
+end
+
+function Companions:companionSheet(pPlayer, pCompanion)
+	local fn = self.binding("getCompanionSheet")
+	if fn == nil then return nil, "Not available." end
+	local ok, sheet, why = pcall(fn, pPlayer, pCompanion)
+	if not ok or type(sheet) ~= "table" then return nil, ok and why or nil end
+	return sheet
+end
+
+function Companions:characterPage(pPlayer, pCompanion, page)
+	if type(SuiListBox) ~= "table" or type(SceneObject) ~= "function" then return end
+	local sheet, why = self:companionSheet(pPlayer, pCompanion)
+	local okName, name = pcall(function() return CreatureObject(pCompanion):getFirstName() end)
+	name = okName and name or "Companion"
+	if sheet == nil then
+		self:say(pPlayer, type(why) == "string" and why ~= "" and why or ("Could not read " .. name .. "'s character."))
+		return
+	end
+	local okId, companionId = pcall(function() return SceneObject(pCompanion):getObjectID() end)
+	if not okId or companionId == nil then return end
+	local sui = SuiListBox.new("Companions", "characterCallback")
+	sui.setStoredData("companion", tostring(companionId))
+	sui.setStoredData("page", page)
+	if page == "main" then
+		sui.setTitle(name)
+		sui.setPrompt("What " .. name .. " is, can do and carries. Choose a section.")
+		for _, section in ipairs(sheet) do
+			if #(section.rows or {}) > 0 then
+				local count = #section.rows
+				if section.id == "professions" then
+					local professions = Companions.sheetProfessions(section)
+					count = #professions
+				end
+				local label = section.title
+				if section.id ~= "overview" then label = label .. " (" .. count .. ")" end
+				sui.add(label, "section:" .. section.id)
+			end
+		end
+		if self.binding("openCompanionDatapad") ~= nil then
+			sui.add("Open datapad", "datapad")
+		end
+		sui.setOkButtonText("Open")
+		sui.setCancelButtonText("Close")
+	elseif page == "section:professions" then
+		local section = Companions.sheetSection(sheet, "professions")
+		sui.setTitle(name .. ": professions")
+		sui.setPrompt("Choose a profession to see " .. name .. "'s skill boxes in it.")
+		local professions = Companions.sheetProfessions(section)
+		for _, group in ipairs(professions) do
+			sui.add(group, "profession:" .. group)
+		end
+		sui.setOkButtonText("Open")
+		sui.setCancelButtonText("Back")
+	elseif page:sub(1, 11) == "profession:" then
+		local group = page:sub(12)
+		local _, boxes = Companions.sheetProfessions(Companions.sheetSection(sheet, "professions"))
+		sui.setTitle(name .. ": skill boxes")
+		sui.setPrompt(group)
+		for _, box in ipairs(boxes[group] or {}) do
+			sui.add(box, "")
+		end
+		sui.setOkButtonText("Back")
+		sui.hideCancelButton()
+	else
+		local section = Companions.sheetSection(sheet, page:sub(9))
+		if section == nil then return end
+		sui.setTitle(name .. ": " .. section.title:lower())
+		sui.setPrompt(section.title)
+		for _, row in ipairs(section.rows or {}) do
+			sui.add(Companions.sheetRowText(row), "")
+		end
+		sui.setOkButtonText("Back")
+		sui.hideCancelButton()
+	end
+	sui.sendTo(pPlayer)
+end
+
+function Companions:openCharacter(pPlayer, pCompanion)
+	self:characterPage(pPlayer, pCompanion, "main")
+end
+
+-- Where Back leads from each page.
+function Companions.characterParent(page)
+	if page == "main" then return nil end
+	if type(page) == "string" and page:sub(1, 11) == "profession:" then return "section:professions" end
+	return "main"
+end
+
+function Companions:characterCallback(pPlayer, pSui, eventIndex, args)
+	if pPlayer == nil then return end
+	local ok, err = pcall(function()
+		local pPageData = LuaSuiBoxPage(pSui):getSuiPageData()
+		if pPageData == nil then return end
+		local pageData = LuaSuiPageData(pPageData)
+		local companionId = tonumber(pageData:getStoredData("companion"))
+		local page = pageData:getStoredData("page")
+		if companionId == nil or page == nil or page == "" then return end
+		local pCompanion = getSceneObject(companionId)
+		if pCompanion == nil then return end
+		local cancelled = eventIndex == 1
+		local choice = nil
+		if not cancelled and args ~= nil then choice = pageData:getStoredData(tostring(args)) end
+		-- Lists that only show rows: OK is Back.
+		if page ~= "main" and page ~= "section:professions" then
+			self:characterPage(pPlayer, pCompanion, Companions.characterParent(page))
+			return
+		end
+		if cancelled then
+			if page == "section:professions" then self:characterPage(pPlayer, pCompanion, "main") end
+			return
+		end
+		if choice == nil or choice == "" then
+			self:characterPage(pPlayer, pCompanion, page)
+		elseif choice == "datapad" then
+			local fn = self.binding("openCompanionDatapad")
+			if fn == nil then return end
+			local called, opened, why = pcall(fn, pPlayer, pCompanion)
+			if not called or not (opened == true or opened == 1) then
+				self:say(pPlayer, called and type(why) == "string" and why ~= "" and why or "Could not open that datapad.")
+			end
+		else
+			self:characterPage(pPlayer, pCompanion, choice)
+		end
+	end)
+	if not ok then print("[Companions] character: " .. tostring(err)) end
 end
 
 function Companions:deviceName(pItem)
@@ -1673,7 +1857,8 @@ function CompanionDatapadMenuComponent:fillObjectMenuResponse(pSceneObject, pMen
 		local roster = Companions.accountRoster(Companions.accountOf(pPlayer), mineOk and mine or nil)
 		if Companions.findRoster(roster, name) == nil then return end
 		local menu = LuaObjectMenuResponse(pMenuResponse)
-		for _, option in ipairs(Companions.datapadEntries()) do
+		local spawned = Companions.findSpawned(pPlayer, name) ~= nil
+		for _, option in ipairs(Companions.datapadEntries(spawned)) do
 			menu:addRadialMenuItem(option.id, 3, option.label)
 		end
 	end)
@@ -1692,6 +1877,13 @@ function CompanionDatapadMenuComponent:handleObjectMenuSelect(pSceneObject, pPla
 					Companions:callByName(pPlayer, name)
 				elseif option.action == "dismiss" then
 					Companions:dismissByName(pPlayer, name)
+				elseif option.action == "character" then
+					local pCompanion = Companions.findSpawned(pPlayer, name)
+					if pCompanion == nil then
+						Companions:say(pPlayer, "Call " .. name .. " first.")
+					else
+						Companions:openCharacter(pPlayer, pCompanion)
+					end
 				end
 				return
 			end

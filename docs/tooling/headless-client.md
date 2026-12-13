@@ -31,6 +31,14 @@ For testing it also has:
   `conversationOptions`, `conversationEnded`); choose an option with the
   `npcconversationselect` command and the option's index;
 - `combatSpam` events, which name the ability used (`cbt_spam:bodyshot_hit`).
+- `menu` (`item` or `target`): asks for an object's radial and emits a `menu` event
+  with its entries (id, parent, label);
+- `suiPage` events for SUI windows (page id and every text: title, prompt, list
+  rows), answered with `suiReply` (`pageId`, `event` 0 for OK or 1 for Cancel, `args`:
+  a list box's selected row). `qa.py` steps `sui <row text>`, `suiok`, `suicancel`;
+- `attributes` events (an examine window's attribute list) and `containerOpened`
+  events (a container window the server opened);
+- a `ticket` command that files a help ticket.
 
 Known gaps:
 - It does not acknowledge a teleport within the same zone, so the server ignores its

@@ -47,6 +47,10 @@ public:
 	void handleClientCreateCharacterFailed(Message* pack);
 	void handleClientRandomNameResponse(Message* pack);
 	void handleErrorMessage(Message* pack);
+	void handleSuiCreatePageMessage(Message* pack);
+	void handleObjectMenuResponse(Message* pack);
+	void handleAttributeListMessage(Message* pack);
+	void handleClientOpenContainerMessage(Message* pack);
 
 	const VectorMap<uint32, uint32>& getUnknownOpcodes() const {
 		return unknownOpcodes;

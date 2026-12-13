@@ -71,6 +71,18 @@ Each of these cost real debugging time here. Check the list before writing Lua.
   `Core3.Rates = { X = 1 }` is read as `"Core3.Rates.X"`. Many getters cache the
   value on first read.
 
+## Client windows
+
+- **Radial labels from the server only for ids 68 to 77** (`SERVER_MENU1` to
+  `SERVER_MENU10`). Other ids are stock entries the client labels itself (78 is
+  "Manage harvester"). One object's radial has at most ten server-labelled entries.
+- **The character windows cannot show another character.** Skills, character sheet,
+  abilities, datapad and quest journal read the player's own objects only. Use the
+  examine window (an `AttributeListMessage` for the object, keys `category.key`, a
+  leading `"` for literal text, `@file:id` localized) or SUI pages.
+- **Never send another character's waypoints**: the client files them into the
+  player's own datapad.
+
 ## Templates and objects
 
 - **Crafted droid templates spawn a `DroidObject`**, which talks only to its owner

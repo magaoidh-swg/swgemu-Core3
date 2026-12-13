@@ -77,7 +77,8 @@ linked from the WSL checkout, so a rebuild or Lua edit applies at the next start
 
 ## Headless client (in-game tests)
 
-`~/swg-test/qa.py` drives `core3client` on the QA account (admin, characters Lisset
+`MMOCoreORB/utils/local_test_server/qa.py` (copied to `~/swg-test/qa.py`) drives
+`core3client` on the QA account (admin, characters Lisset
 and Varek). Never use a real player's account or characters.
 
 ```sh

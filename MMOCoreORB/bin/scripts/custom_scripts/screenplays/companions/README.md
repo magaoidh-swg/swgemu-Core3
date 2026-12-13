@@ -116,6 +116,11 @@ and Dance 72, Passive and Play music 73, Stop performing 74, Buff me 75,
 Open inventory 76, Equip... 77. Combat and entertainer entries never show
 together.
 
+The client shows server-written labels only for ids 68 to 77
+(`SERVER_MENU1` to `SERVER_MENU10`); higher ids are stock entries with their own
+labels. The companion radial uses all ten, so new entries go elsewhere: the
+datapad entry has Call 44, Dismiss 59 and Character... 68.
+
 ### Voice orders
 
 Nothing in this file: the server handles them. The owner can say a pet's
@@ -144,7 +149,13 @@ Login does not configure anyone. A companion the controller puts away while
 the owner is mounted, and brings back on dismount, keeps the settings it
 already had.
 
-The datapad entry has Call and Dismiss. The companion's own character has
+The datapad entry has Call while the companion is away, and Dismiss and
+Character... while it is out (#105). Character... opens SUI lists of the
+companion's character from `getCompanionSheet(owner, companion)`: overview,
+professions and their boxes, skill mods, equipment, experience, factions,
+abilities, waypoints, schematics, quests and missions, and Open datapad
+(`openCompanionDatapad`, a container window like Open inventory). Examining the
+companion shows the same sheet in its examine window (C++, #106). The companion's own character has
 one Companion entry (radial id 68) for its owner only, checked with
 `getCompanionOwner`. Children use ids 69 to 77. Follow, Stay, and Dismiss
 are always there while the companion is up. Combat adds Assist and Passive.

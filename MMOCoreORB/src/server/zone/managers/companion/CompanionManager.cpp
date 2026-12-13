@@ -3506,6 +3506,14 @@ int DirectorManager::openCompanionInventory(lua_State* L) {
 	return CompanionManager::luaOpenCompanionInventory(L);
 }
 
+int DirectorManager::getCompanionSheet(lua_State* L) {
+	return CompanionManager::luaGetCompanionSheet(L);
+}
+
+int DirectorManager::openCompanionDatapad(lua_State* L) {
+	return CompanionManager::luaOpenCompanionDatapad(L);
+}
+
 int DirectorManager::getAccountCharacters(lua_State* L) {
 	return CompanionManager::luaGetAccountCharacters(L);
 }

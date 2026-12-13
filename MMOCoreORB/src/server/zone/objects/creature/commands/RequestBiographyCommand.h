@@ -7,6 +7,7 @@
 
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/packets/object/Biography.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 class RequestBiographyCommand : public QueueCommand {
 public:
@@ -44,6 +45,9 @@ public:
 
 		Biography* bio = new Biography(creature, playerCreature);
 		creature->sendMessage(bio);
+
+		// Fork (#106): examining your own companion shows its character. No-op otherwise.
+		CompanionManager::instance()->sendCompanionSheet(creature, playerCreature);
 
 		return SUCCESS;
 	}

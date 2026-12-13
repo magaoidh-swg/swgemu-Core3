@@ -37,10 +37,25 @@ puts the real character in the world with no client connection and drives it:
 
 Player interface (screenplay):
 
-- Datapad entry for every other character of the account: Call, Dismiss.
+- Datapad entry for every other character of the account: Call while it is away;
+  Dismiss and Character... while it is out (#105).
 - Radial on the companion, for its owner: Follow, Stay, Dismiss; Assist and Passive
   for combat professions; Dance, Play music and Stop performing for entertainers;
-  Open inventory; Equip...; Buff me for doctors; Revive when it is down.
+  Open inventory; Equip...; Buff me for doctors; Revive when it is down. These use
+  all ten radial slots the client labels from the server (ids 68 to 77).
+- Seeing the companion (#104). The client's skills, character sheet, abilities,
+  datapad and quest journal windows only ever show the player's own character, so:
+  - **Examine** the companion: its examine window lists its character, grouped:
+    overview (species, health, action, mind, credits, faction, badges and counts),
+    each profession with its skill boxes, skill mods, equipment, experience,
+    factions, quests and missions (#106). Others examining it see the stock window.
+  - **Character...** (datapad entry) opens SUI lists: professions (then a profession's boxes),
+    skill mods, equipment, experience, factions, abilities, waypoints, schematics,
+    quests and missions, and **Open datapad**, which opens the companion's datapad
+    (pets, vehicles, droids, missions) in a container window (#107, #108).
+    Waypoints are listed, not opened: the client would file another character's
+    waypoints in the player's own datapad.
+  - Mail, the planet map and communities are not about one character and are left out.
 - Voice orders: saying a pet's word aloud (follow, stay, attack or guard, stop)
   orders the owner's companions within 40 m, with no training.
 - The profile follows the item in hand (weapon: combat, instrument: entertainer).
@@ -67,7 +82,9 @@ trades, needs engine access no Lua binding has.
   `setCompanionMode`, `setCompanionStance`, `setCompanionRotation`,
   `setCompanionHeals`, `companionPerform`, `reviveCompanion`,
   `openCompanionInventory`, `setCompanionActions`, `companionBuffOwner`,
-  `getCompanionEquippable`, `companionEquip`.
+  `getCompanionEquippable`, `companionEquip`, `getCompanionSheet`, `openCompanionDatapad`.
+- `CompanionSheet.cpp`: the companion's character as sections of rows, for the
+  examine window and `getCompanionSheet`.
 - Small guards elsewhere, each a few lines: `PlayerObjectImplementation.cpp` (logout,
   link dead), `PlayerManagerImplementation.cpp` (death, experience, trades),
   `SelectCharacterCallback.h` (a companion logging in is dismissed first),
@@ -79,7 +96,8 @@ trades, needs engine access no Lua binding has.
   `SquadLeaderCommand::checkGroupLeader` (a companion whose owner leads),
   `PlayerObjectMenuComponent.cpp` (calls the Lua table `CompanionPlayerMenu` for
   radial ids 68 to 77 on a player character), `ComponentManager.cpp` and
-  `CompanionEntryAttributeListComponent.h` (the datapad entry's examine window).
+  `CompanionEntryAttributeListComponent.h` (the datapad entry's examine window),
+  `RequestBiographyCommand.h` (examining your own companion sends its sheet).
 
 **Lua (`custom_scripts`).**
 

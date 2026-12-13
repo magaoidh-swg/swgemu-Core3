@@ -73,6 +73,9 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 		CASE_OPCODE("ChatRoomList");
 			zone->getWorld()->onRoomList(pack);
 			break;
+		CASE_OPCODE("SuiCreatePageMessage");
+			handleSuiCreatePageMessage(pack);
+			break;
 		}
 		break;
 	case 3:
@@ -122,6 +125,14 @@ void ZonePacketHandler::handleMessage(Message* pack) {
 
 		CASE_OPCODE("UpdatePvpStatusMessage");
 			handleUpdatePvpStatusMessage(pack);
+			break;
+
+		CASE_OPCODE("AttributeListMessage");
+			handleAttributeListMessage(pack);
+			break;
+
+		CASE_OPCODE("ClientOpenContainerMessage");
+			handleClientOpenContainerMessage(pack);
 			break;
 		}
 		break;
@@ -510,6 +521,9 @@ void ZonePacketHandler::handleObjectControllerMessage(Message* pack) {
 	switch (header2) {
 	case 0xF4: // SpatialChat
 		handleSpatialChat(pack);
+		break;
+	case 0x147: // ObjectMenuResponse
+		handleObjectMenuResponse(pack);
 		break;
 	case 0x117: // CommandQueueRemove
 		handleCommandQueueRemove(pack);
@@ -911,4 +925,114 @@ void ZonePacketHandler::handleClientRandomNameResponse(Message* pack) {
 	core->setVar("ClientRandomNameResponse/name", suggestedName.toString());
 	core->setVar("ClientRandomNameResponse/template", templatePath);
 	core->setVar("ClientRandomNameResponse/approval", approvalStatus);
+}
+
+// SuiCreatePageMessage, as server/zone/objects/player/sui/SuiPageData::toBinaryStream
+// writes it. Emits "suiPage" with the page id and every Text property it sets
+// (title, prompt and list rows), so a test can read and answer the page.
+void ZonePacketHandler::handleSuiCreatePageMessage(Message* pack) {
+	uint32 pageId = pack->parseInt();
+	String rootPage;
+	pack->parseAscii(rootPage);
+
+	int commandCount = pack->parseInt();
+
+	JSONSerializationType ev;
+	JSONSerializationType texts = JSONSerializationType::array();
+	ev["pageId"] = pageId;
+	ev["page"] = rootPage.toCharArray();
+
+	for (int i = 0; i < commandCount && i < 2000; ++i) {
+		pack->parseByte(); // command type
+
+		Vector<UnicodeString> wide;
+		int wideCount = pack->parseInt();
+
+		for (int j = 0; j < wideCount; ++j) {
+			UnicodeString value;
+			pack->parseUnicode(value);
+			wide.add(value);
+		}
+
+		Vector<String> narrow;
+		int narrowCount = pack->parseInt();
+
+		for (int j = 0; j < narrowCount; ++j) {
+			String value;
+			pack->parseAscii(value);
+			narrow.add(value);
+		}
+
+		// setProperty: narrow = { widget path, property }, wide = { value }
+		if (narrow.size() == 2 && wide.size() == 1 && narrow.get(1) == "Text") {
+			JSONSerializationType text;
+			text["path"] = narrow.get(0).toCharArray();
+			text["text"] = wide.get(0).toString().toCharArray();
+			texts.push_back(text);
+		}
+	}
+
+	ev["texts"] = texts;
+	core->emitEvent("suiPage", ev);
+}
+
+// AttributeListMessage: an object's examine attributes. Emits "attributes".
+void ZonePacketHandler::handleAttributeListMessage(Message* pack) {
+	uint64 objectId = pack->parseLong();
+	int count = pack->parseInt();
+
+	JSONSerializationType ev;
+	JSONSerializationType rows = JSONSerializationType::array();
+	ev["objectId"] = objectId;
+
+	for (int i = 0; i < count && i < 5000; ++i) {
+		String key;
+		UnicodeString value;
+		pack->parseAscii(key);
+		pack->parseUnicode(value);
+
+		JSONSerializationType row;
+		row["key"] = key.toCharArray();
+		row["value"] = value.toString().toCharArray();
+		rows.push_back(row);
+	}
+
+	ev["count"] = count;
+	ev["rows"] = rows;
+	core->emitEvent("attributes", ev);
+}
+
+// ClientOpenContainerMessage: the server opened a container window. Emits "containerOpened".
+void ZonePacketHandler::handleClientOpenContainerMessage(Message* pack) {
+	JSONSerializationType ev;
+	ev["objectId"] = pack->parseLong();
+	core->emitEvent("containerOpened", ev);
+}
+
+// ObjectMenuResponse (controller 0x147): an object's radial menu, as
+// server/zone/packets/object/ObjectMenuResponse.h writes it. Emits "menu".
+void ZonePacketHandler::handleObjectMenuResponse(Message* pack) {
+	JSONSerializationType ev;
+	JSONSerializationType items = JSONSerializationType::array();
+
+	ev["objectId"] = pack->parseLong();
+	pack->parseLong(); // player
+
+	int count = pack->parseInt();
+
+	for (int i = 0; i < count && i < 255; ++i) {
+		JSONSerializationType item;
+		item["index"] = pack->parseByte();
+		item["parent"] = pack->parseByte();
+		item["id"] = pack->parseByte();
+		pack->parseByte(); // callback
+
+		UnicodeString text;
+		pack->parseUnicode(text);
+		item["text"] = text.toString().toCharArray();
+		items.push_back(item);
+	}
+
+	ev["items"] = items;
+	core->emitEvent("menu", ev);
 }

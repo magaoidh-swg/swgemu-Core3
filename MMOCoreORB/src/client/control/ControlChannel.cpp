@@ -489,6 +489,74 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		return;
 	}
 
+	if (cmd == "menu") {
+		if (world == nullptr || zone == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		uint64 objectId = 0;
+		String error;
+		String item = jsonString(json, "item");
+
+		if (!item.isEmpty()) {
+			if (!world->resolveItem(item, objectId, error)) {
+				reply(core, requestId, cmd, false, error);
+				return;
+			}
+		} else {
+			String spec = jsonString(json, "target");
+
+			if (spec.isEmpty() || !world->resolveTarget(spec, objectId) || objectId == 0) {
+				reply(core, requestId, cmd, false, "unknown target: " + spec);
+				return;
+			}
+		}
+
+		if (!zone->sendObjectMenuRequest(objectId)) {
+			reply(core, requestId, cmd, false, "not connected");
+			return;
+		}
+
+		JSONSerializationType extra;
+		extra["objectId"] = objectId;
+		reply(core, requestId, cmd, true, "", extra);
+		return;
+	}
+
+	if (cmd == "suiReply") {
+		if (zone == nullptr) {
+			reply(core, requestId, cmd, false, "not zoned in");
+			return;
+		}
+
+		long long pageId = json.value("pageId", -1LL);
+
+		if (pageId < 0) {
+			reply(core, requestId, cmd, false, "suiReply needs pageId");
+			return;
+		}
+
+		Vector<UnicodeString> args;
+
+		if (json.contains("args") && json["args"].is_array()) {
+			for (const auto& arg : json["args"]) {
+				if (arg.is_string())
+					args.add(fromUtf8(arg.get<std::string>()));
+				else
+					args.add(UnicodeString(String::valueOf(arg.get<int>())));
+			}
+		}
+
+		if (!zone->sendSuiReply((uint32) pageId, json.value("event", 0), args)) {
+			reply(core, requestId, cmd, false, "not connected");
+			return;
+		}
+
+		reply(core, requestId, cmd, true, "");
+		return;
+	}
+
 	if (cmd == "equip" || cmd == "unequip") {
 		if (world == nullptr) {
 			reply(core, requestId, cmd, false, "not zoned in");

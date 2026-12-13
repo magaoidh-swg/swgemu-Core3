@@ -259,6 +259,12 @@ public:
 	bool sendTicket(const UnicodeString& body);
 
 	/**
+	 * Answer a SUI page (SuiEventNotification): eventIndex 0 is OK, 1 is Cancel;
+	 * args are the subscribed values, e.g. a list box's selected row.
+	 */
+	bool sendSuiReply(uint32 pageId, int eventIndex, const Vector<UnicodeString>& args);
+
+	/**
 	 * Move our creature: ObjControllerMessage 0x71 DataTransform (outdoors,
 	 * cellID 0) or 0xF1 DataTransformWithParent (inside a cell), as
 	 * server/zone/packets/object/transform/Transform.h parses them.
@@ -285,6 +291,9 @@ public:
 	 * comment on PET_STORE in that header is one high).
 	 */
 	bool sendObjectMenuSelect(uint64 objectID, uint8 radialID);
+
+	// Ask for an object's radial menu (ObjectMenuRequest); the reply is a "menu" event.
+	bool sendObjectMenuRequest(uint64 objectID);
 
 	/**
 	 * Milliseconds since the last datagram from the zone server, or 0 if

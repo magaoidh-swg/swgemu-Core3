@@ -233,6 +233,30 @@ bool Zone::sendTicket(const UnicodeString& body) {
 	return true;
 }
 
+bool Zone::sendSuiReply(uint32 pageId, int eventIndex, const Vector<UnicodeString>& args) {
+	if (client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// SuiEventNotification, as server/zone/packets/ui/SuiEventNotificationCallback.h parses it.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x092D3564);
+	msg->insertInt(pageId);
+	msg->insertInt(eventIndex);
+	msg->insertInt(args.size());
+	msg->insertInt(args.size());
+
+	for (int i = 0; i < args.size(); ++i) {
+		UnicodeString arg = args.get(i);
+		msg->insertUnicode(arg);
+	}
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
 bool Zone::takePendingTell(uint32 sequence, String& recipient, String& requestId) {
 	Locker locker(this);
 
@@ -314,6 +338,24 @@ bool Zone::sendObjectMenuSelect(uint64 objectID, uint8 radialID) {
 	msg->insertInt(0x7CA18726);
 	msg->insertLong(objectID);
 	msg->insertByte(radialID);
+
+	client->sendMessage(msg);
+	return true;
+}
+
+bool Zone::sendObjectMenuRequest(uint64 objectID) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (objectID == 0 || creatureID == 0 || client == nullptr || !isConnected())
+		return false;
+
+	// ObjectMenuRequestCallback reads: size (the header's trailing int), the
+	// object, the player, the client's own items (none) and a counter.
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x146);
+	msg->insertLong(objectID);
+	msg->insertLong(creatureID);
+	msg->insertInt(0);
+	msg->insertByte(1);
 
 	client->sendMessage(msg);
 	return true;
