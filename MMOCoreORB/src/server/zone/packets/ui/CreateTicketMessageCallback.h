@@ -11,6 +11,8 @@
 #include "server/chat/AgentChat.h"
 #include "server/zone/packets/MessageCallback.h"
 #include "server/zone/managers/holocron/HolocronManager.h"
+#include "server/db/MantisDatabase.h"
+#include "server/zone/objects/creature/CreatureObject.h"
 
 class CreateTicketMessageCallback : public MessageCallback {
 	String playerName;
@@ -40,16 +42,23 @@ public:
 			return;
 		}
 
-		HolocronManager* holocronManager = server->getHolocronManager();
-		holocronManager->submitTicket(client, ticketBody);
+		// submitTicket writes to the Mantis database and dereferences it without a
+		// check: with no MantisHost there is none, and a ticket crashed the server.
+		if (MantisDatabase::instance() != nullptr) {
+			HolocronManager* holocronManager = server->getHolocronManager();
+			holocronManager->submitTicket(client, ticketBody);
+		}
 
-		// The game master sees help tickets too (openclaw-swg #24).
+		// The game master sees help tickets too (openclaw-swg #24). The name in
+		// the packet is the client's word; use the session's character.
+		ManagedReference<CreatureObject*> player = client->getPlayer();
+		String fromName = player != nullptr ? player->getFirstName() : playerName;
 		String ticketText = ticketBody.toString();
 
 		if (ticketText.length() > 400)
 			ticketText = ticketText.subString(0, 400);
 
-		AgentChat::instance()->postEvent("event ticket: " + playerName + " filed a help ticket: " + ticketText);
+		AgentChat::instance()->postEvent("event ticket: " + fromName + " filed a help ticket: " + ticketText);
 	}
 };
 

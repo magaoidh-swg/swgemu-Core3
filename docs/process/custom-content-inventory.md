@@ -70,7 +70,7 @@ Changes that do reach every player:
 | `LuaSceneObject::getContainerObject` | An index past the end returns nil instead of throwing, for every script |
 | `ServerCore.cpp` `runLuaFunction` | An undefined function is reported instead of panicking |
 | `SelectCharacterCallback.h` | One console line per character select |
-| `CreateTicketMessageCallback.h` | A help ticket is also posted to the agent inbox; nothing happens when agent chat is off or the agent is not polling |
+| `CreateTicketMessageCallback.h` | A help ticket is also posted to the agent inbox (nothing happens when agent chat is off or the agent is not polling), and Mantis is skipped when no `MantisHost` is set: stock code dereferences a null Mantis database and crashes |
 
 ## Where customisations go
 

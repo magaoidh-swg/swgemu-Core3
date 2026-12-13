@@ -8,6 +8,7 @@
  *   {"cmd":"say","text":"hello"}             spatial chat
  *   {"cmd":"tell","to":"Name","text":"hi"}
  *   {"cmd":"groupChat","text":"hi group"}
+ *   {"cmd":"ticket","text":"help"}          file a help ticket
  *   {"cmd":"target","target":"leader"}       set our look-at target
  *   {"cmd":"state"} | {"cmd":"setLeader","name":"Name"} | {"cmd":"ping"} | {"cmd":"logout"}
  *   {"cmd":"leaveGroup"}                     /leavegroup, reported as groupLeft "left"

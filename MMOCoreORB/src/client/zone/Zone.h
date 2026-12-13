@@ -253,6 +253,12 @@ public:
 	bool takePendingTell(uint32 sequence, String& recipient, String& requestId);
 
 	/**
+	 * File a help ticket (CreateTicketMessage), as the client's Holocron does.
+	 * @return false when not connected
+	 */
+	bool sendTicket(const UnicodeString& body);
+
+	/**
 	 * Move our creature: ObjControllerMessage 0x71 DataTransform (outdoors,
 	 * cellID 0) or 0xF1 DataTransformWithParent (inside a cell), as
 	 * server/zone/packets/object/transform/Transform.h parses them.

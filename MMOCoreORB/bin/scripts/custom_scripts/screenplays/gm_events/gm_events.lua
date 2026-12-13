@@ -97,6 +97,20 @@ function GmEvents:onLogout(pPlayer)
 	end
 
 	local name = nameOf(pPlayer)
+
+	-- Core3 can run the logout trigger twice for one logout: report it once.
+	local wasOnline = false
+
+	for _, existing in ipairs(GmEvents.roster()) do
+		if (existing == name) then
+			wasOnline = true
+		end
+	end
+
+	if (not wasOnline) then
+		return
+	end
+
 	GmEvents.setOnline(name, false)
 	GmEvents.post(string.format("event logout: %s logged out at %s", name, placeOf(pPlayer)))
 end

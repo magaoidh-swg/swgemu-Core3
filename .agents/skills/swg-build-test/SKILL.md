@@ -60,6 +60,15 @@ linked from the WSL checkout, so a rebuild or Lua edit applies at the next start
 - Server settings for a test: put a config block in `~/swg-test/config-extra.lua`;
   `run.sh` appends it to `config-local.lua` (the hyper profile block lives in the
   deployment's entrypoint; copy it from there).
+- Agent chat and server events need the REST server: the WSL build is configured
+  with `-DENABLE_REST_SERVER=ON`. In `config-extra.lua` set `Core3.RESTServerPort`,
+  `Core3.RESTServer.APIToken` (15+ characters), `SSLKeyFile`/`SSLCertFile` (a
+  self-signed pair is fine) and `Core3.AgentChat.Name`, then long-poll
+  `GET /v1/chat/agent/inbox/?after=N&wait=15` with `curl -k`. Events are queued only
+  while something polls. The headless client files a help ticket with
+  `{"cmd":"ticket","text":"..."}`.
+- Writing to the console fifo blocks forever when the server is down: check
+  `pgrep -x core3` first, or use `timeout 5`.
 - Measure, don't assume: a throwaway console function can generate loot into a test
   character's inventory and count tiers, read a skill's training cost, or print a
   screenplay field (skill `swg-tuning`, "Traps").

@@ -595,6 +595,13 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		}
 
 		out.text = fromUtf8(text);
+	} else if (cmd == "ticket") {
+		if (text.empty()) {
+			reply(core, requestId, cmd, false, "ticket needs text");
+			return;
+		}
+
+		out.text = fromUtf8(text);
 	} else if (cmd == "target") {
 		// nothing more to check; "target" may be empty to clear it
 	} else if (cmd == "leaveGroup") {
@@ -724,6 +731,9 @@ void ControlChannel::sendNext(ClientCore& core) {
 		ev["to"] = out.name.toCharArray();
 		ev["text"] = out.text.toString().toCharArray();
 		ev["sequence"] = sequence;
+	} else if (out.cmd == "ticket") {
+		sent = zone->sendTicket(out.text);
+		ev["text"] = out.text.toString().toCharArray();
 	} else if (out.cmd == "target") {
 		sent = zone->sendTargetUpdate(targetID);
 		ev["targetId"] = targetID;

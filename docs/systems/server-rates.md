@@ -60,7 +60,7 @@ Our deployment turns the `Core3.Rates` half on with `SWGPRECU_SERVER_PROFILE=hyp
 | `Core3.PlayerManager.WipeFillingOnClone` | false | true | Food and drink fill reset on cloning |
 | `Core3.StructureManager.EnhancedFurnitureRotate` | false | true | More furniture rotation options |
 | `Core3.PlayerObject.AlwaysSafeLogout` | false | true | Instant safe logout anywhere |
-| `Core3.AccountManager.HolocronTicketsEnabled` | false | true | In-game help tickets |
+| `Core3.AccountManager.HolocronTicketsEnabled` | false | true | The client's in-game help ticket form. Stock Core3 writes a ticket into a Mantis bug tracker; with no `MantisHost` that crashed the server, so the fork skips Mantis when there is none. Every ticket goes to the game master agent as `event ticket: <name> filed a help ticket: <text>` (agent chat must be on) |
 | `Core3.PlayerCreationManager.EnableTutorial` | false | true | Honours the tutorial choice at character creation |
 | `Core3.SameAccountTipsAreFree` | false | true | No tip fee between your own characters |
 

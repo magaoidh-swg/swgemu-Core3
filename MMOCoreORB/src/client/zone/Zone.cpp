@@ -213,6 +213,26 @@ uint32 Zone::sendTell(const String& recipient, const UnicodeString& message, con
 	return sequence;
 }
 
+bool Zone::sendTicket(const UnicodeString& body) {
+	if (client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// CreateTicketMessage, as server/zone/packets/ui/CreateTicketMessageCallback.h parses it.
+	// The server takes the name from the session, not from this field.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x40E64DAC);
+	msg->insertAscii("");
+	msg->insertInt(0); // category
+	msg->insertInt(0); // subcategory
+	msg->insertUnicode(body);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
 bool Zone::takePendingTell(uint32 sequence, String& recipient, String& requestId) {
 	Locker locker(this);
 
