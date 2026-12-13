@@ -5,6 +5,7 @@
  *      Author: victor
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/creature/VehicleObject.h"
 #include "server/zone/packets/object/ObjectMenuResponse.h"
 #include "server/zone/objects/creature/CreatureObject.h"
@@ -251,7 +252,7 @@ int VehicleObjectImplementation::calculateRepairCost(CreatureObject* player) {
 	if (player->getPlayerObject()->isPrivileged())
 		return 0;
 
-	return getConditionDamage() * 4;
+	return getConditionDamage() * 4 * ServerRates::get("VehicleRepairCost");
 }
 
 int VehicleObjectImplementation::inflictDamage(TangibleObject* attacker, int damageType, float damage, bool destroy, bool notifyClient, bool isCombatAction) {

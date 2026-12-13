@@ -464,6 +464,14 @@ int LuaSceneObject::getRootParent(lua_State* L) {
 int LuaSceneObject::getContainerObject(lua_State* L) {
 	int idx = lua_tonumber(L, -1);
 
+	// An index past the end (the container changed during a script's loop) is nil,
+	// not an ArrayIndexOutOfBoundsException: a C++ exception passes through the
+	// script's pcall and aborted the login hooks in notifyOnline (#93).
+	if (idx < 0 || idx >= realObject->getContainerObjectsSize()) {
+		lua_pushnil(L);
+		return 1;
+	}
+
 	SceneObject* obj = realObject->getContainerObject(idx);
 
 	if (obj == nullptr) {

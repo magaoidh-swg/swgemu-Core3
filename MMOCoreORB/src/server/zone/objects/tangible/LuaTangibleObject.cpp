@@ -50,6 +50,13 @@ Luna<LuaTangibleObject>::RegType LuaTangibleObject::Register[] = {
 		{ "clearOptionBit", &LuaTangibleObject::clearOptionBit},
 		{ "hasOptionBit", &LuaTangibleObject::hasOptionBit},
 		{ "getCraftersName", &LuaTangibleObject::getCraftersName},
+		{ "setCraftersName", &LuaTangibleObject::setCraftersName},
+		{ "getCraftersID", &LuaTangibleObject::getCraftersID},
+		{ "setCraftersID", &LuaTangibleObject::setCraftersID},
+		{ "getUseCount", &LuaTangibleObject::getUseCount},
+		{ "setUseCount", &LuaTangibleObject::setUseCount},
+		{ "getMaxCondition", &LuaTangibleObject::getMaxCondition},
+		{ "setSliced", &LuaTangibleObject::setSliced},
 		{ "getJunkDealerNeeded", &LuaTangibleObject::getJunkDealerNeeded},
 		{ "getJunkValue", &LuaTangibleObject::getJunkValue},
 		{ "isBroken", &LuaTangibleObject::isBroken},
@@ -378,6 +385,68 @@ int LuaTangibleObject::getCraftersName(lua_State* L) {
 	lua_pushstring(L, realObject->getCraftersName().toCharArray());
 
 	return 1;
+}
+
+int LuaTangibleObject::setCraftersName(lua_State* L) {
+	const char* name = lua_tostring(L, -1);
+
+	if (name == nullptr)
+		return 0;
+
+	Locker locker(realObject);
+
+	String crafterName(name);
+	realObject->setCraftersName(crafterName);
+
+	return 0;
+}
+
+int LuaTangibleObject::getCraftersID(lua_State* L) {
+	lua_pushinteger(L, realObject->getCraftersID());
+
+	return 1;
+}
+
+int LuaTangibleObject::setCraftersID(lua_State* L) {
+	uint64 oid = lua_tointeger(L, -1);
+
+	Locker locker(realObject);
+
+	realObject->setCraftersID(oid);
+
+	return 0;
+}
+
+int LuaTangibleObject::getUseCount(lua_State* L) {
+	lua_pushinteger(L, realObject->getUseCount());
+
+	return 1;
+}
+
+int LuaTangibleObject::setUseCount(lua_State* L) {
+	uint32 count = lua_tointeger(L, -1);
+
+	Locker locker(realObject);
+
+	realObject->setUseCount(count, true);
+
+	return 0;
+}
+
+int LuaTangibleObject::getMaxCondition(lua_State* L) {
+	lua_pushinteger(L, realObject->getMaxCondition());
+
+	return 1;
+}
+
+int LuaTangibleObject::setSliced(lua_State* L) {
+	bool sliced = lua_toboolean(L, -1);
+
+	Locker locker(realObject);
+
+	realObject->setSliced(sliced);
+
+	return 0;
 }
 
 int LuaTangibleObject::setFactionStatus(lua_State* L) {

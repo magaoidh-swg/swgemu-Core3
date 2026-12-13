@@ -5,6 +5,7 @@
  *      Author: victor
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/mission/MissionManager.h"
 #include "server/zone/objects/tangible/terminal/mission/MissionTerminal.h"
 #include "server/zone/objects/creature/CreatureObject.h"
@@ -43,6 +44,7 @@ void MissionManagerImplementation::loadLuaSettings() {
 		lua->init();
 
 		lua->runFile("scripts/managers/mission/mission_manager.lua");
+		ServerRates::runCustomManagerConfig(lua, "mission/mission_manager.lua");
 
 		LuaObject items = lua->getGlobalObject("crafting_mission_items");
 
@@ -636,7 +638,7 @@ void MissionManagerImplementation::randomizeGeneralTerminalMissions(CreatureObje
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}
@@ -665,7 +667,7 @@ void MissionManagerImplementation::randomizeArtisanTerminalMissions(CreatureObje
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}
@@ -694,7 +696,7 @@ void MissionManagerImplementation::randomizeEntertainerTerminalMissions(Creature
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}
@@ -723,7 +725,7 @@ void MissionManagerImplementation::randomizeScoutTerminalMissions(CreatureObject
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}
@@ -748,7 +750,7 @@ void MissionManagerImplementation::randomizeBountyTerminalMissions(CreatureObjec
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}
@@ -796,7 +798,7 @@ void MissionManagerImplementation::randomizeFactionTerminalMissions(CreatureObje
 		}
 
 		float cityBonus = 1.f + player->getSkillMod("private_spec_missions") / 100.f;
-		mission->setRewardCredits(mission->getRewardCredits() * cityBonus);
+		mission->setRewardCredits(mission->getRewardCredits() * cityBonus * ServerRates::get("MissionCredits"));
 
 		mission->setRefreshCounter(counter, true);
 	}

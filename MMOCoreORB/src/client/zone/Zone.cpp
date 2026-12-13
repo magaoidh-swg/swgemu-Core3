@@ -5,6 +5,8 @@
 #include "server/zone/packets/zone/ClientIdMessage.h"
 #include "client/zone/managers/objectcontroller/ObjectController.h"
 #include "client/zone/managers/object/ObjectManager.h"
+#include "client/zone/world/WorldState.h"
+#include "server/zone/packets/object/ObjectControllerMessage.h"
 
 Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const String& galaxyAddress, uint32 galaxyPort) : Thread(), Mutex("Zone"), Logger("Zone") {
 	clientCore = core;
@@ -18,12 +20,18 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 
 	objectController = new ObjectController(this);
 
+	worldState = new WorldState(core);
+	tellSequence = 0;
+
 	client = nullptr;
 	clientThread = nullptr;
 
 	started = false;
 	sceneReady = false;
+	logoutReceived = false;
+	commandCounter = 0;
 
+	permissionsReceived = false;
 	canLogin = false;
 	canCreateRegularCharacter = false;
 	canCreateJediCharacter = false;
@@ -40,6 +48,9 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 Zone::~Zone() {
 	delete objectManager;
 	objectManager = nullptr;
+
+	delete worldState;
+	worldState = nullptr;
 
 	// Cleanup wait conditions
 	for (int i = 0; i < waitConditions.size(); i++) {
@@ -70,6 +81,7 @@ void Zone::run() {
 			info(true) << "Connected to zone server";
 		} else {
 			error() << "ERROR: Could not connect to zone server";
+			setError("Could not connect to zone server", 3);
 			return;
 		}
 
@@ -88,9 +100,203 @@ void Zone::run() {
 #endif
 
 	} catch (sys::lang::Exception& e) {
+		// Do not exit the process here: a long-running session treats a
+		// failed connect as a dropped connection and retries.
 		error() << "Zone::run() exception: " << e.getMessage();
-		exit(0);
+		setError("Zone::run() exception: " + e.getMessage(), 2);
 	}
+}
+
+// Bound the correlation maps if the server never answers (commands that are
+// not queued, such as chat, get no CommandQueueRemove)
+static const size_t MAX_PENDING = 128;
+
+uint32 Zone::sendCommand(const String& command, const UnicodeString& arguments, uint64 targetID, const String& requestId) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return 0;
+	}
+
+	uint32 actionCount;
+	{
+		Locker locker(this);
+		actionCount = ++commandCounter;
+
+		pendingCommands[actionCount] = std::make_pair(command.toLowerCase(), requestId);
+
+		while (pendingCommands.size() > MAX_PENDING)
+			pendingCommands.erase(pendingCommands.begin());
+	}
+
+	uint32 commandCRC = command.toLowerCase().hashCode();
+
+	// Client -> server ObjControllerMessage, type 0x116 (CommandQueueEnqueue).
+	// The server's parser reads: size(int, the trailing 0 written by the
+	// header), actionCount, actionCRC, targetID, unicode arguments.
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x116);
+	msg->insertInt(actionCount);
+	msg->insertInt(commandCRC);
+	msg->insertLong(targetID);
+	msg->insertUnicode(arguments);
+
+	info(true) << "Sending command '" << command << "' (crc 0x" << hex << commandCRC << ", actionCount " << dec << actionCount << ")";
+
+	client->sendMessage(msg);
+
+	return actionCount;
+}
+
+bool Zone::takePendingCommand(uint32 actionCount, String& command, String& requestId) {
+	Locker locker(this);
+
+	auto it = pendingCommands.find(actionCount);
+
+	if (it == pendingCommands.end())
+		return false;
+
+	command = it->second.first;
+	requestId = it->second.second;
+	pendingCommands.erase(it);
+
+	return true;
+}
+
+bool Zone::sendTargetUpdate(uint64 targetID) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// The server's TargetUpdateCallback reads size (the header's trailing 0) and the target id
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x126);
+	msg->insertLong(targetID);
+
+	client->sendMessage(msg);
+
+	if (worldState != nullptr)
+		worldState->setSelfTarget(targetID);
+
+	return true;
+}
+
+uint32 Zone::sendTell(const String& recipient, const UnicodeString& message, const String& requestId) {
+	if (client == nullptr || !isConnected()) {
+		return 0;
+	}
+
+	uint32 sequence;
+	{
+		Locker locker(this);
+		sequence = ++tellSequence;
+
+		pendingTells[sequence] = std::make_pair(recipient, requestId);
+
+		while (pendingTells.size() > MAX_PENDING)
+			pendingTells.erase(pendingTells.begin());
+	}
+
+	// ChatInstantMessageToCharacter, as server/zone/packets/chat/ChatInstantMessageToCharacter.h parses it
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x84BB21F7);
+	msg->insertAscii("SWG");
+	msg->insertAscii(""); // galaxy, not checked by the server
+	msg->insertAscii(recipient);
+	msg->insertUnicode(message);
+	msg->insertInt(0);
+	msg->insertInt(sequence);
+
+	client->sendMessage(msg);
+
+	return sequence;
+}
+
+bool Zone::takePendingTell(uint32 sequence, String& recipient, String& requestId) {
+	Locker locker(this);
+
+	auto it = pendingTells.find(sequence);
+
+	if (it == pendingTells.end())
+		return false;
+
+	recipient = it->second.first;
+	requestId = it->second.second;
+	pendingTells.erase(it);
+
+	return true;
+}
+
+bool Zone::sendDataTransform(uint32 timeStamp, uint32 moveCount, uint64 cellID, float x, float z, float y, float heading, float speed) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// Written by hand rather than with ObjectControllerMessage: the int that
+	// follows the object id is the transform's timestamp, not a 0. Priority
+	// 0x21 makes the server broadcast it as a light update, as it does for the
+	// real client; both arrive as UpdateTransform(WithParent)Message.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x80CE5E46); // ObjControllerMessage
+	msg->insertInt(0x21);
+	msg->insertInt(cellID != 0 ? 0xF1 : 0x71);
+	msg->insertLong(creatureID);
+	msg->insertInt(timeStamp);
+	msg->insertInt(moveCount);
+
+	if (cellID != 0)
+		msg->insertLong(cellID);
+
+	// Rotation about the vertical axis (Quaternion::setHeadingDirection): x, y, z, w
+	msg->insertFloat(0.f);
+	msg->insertFloat(Math::sin(heading / 2.f));
+	msg->insertFloat(0.f);
+	msg->insertFloat(Math::cos(heading / 2.f));
+
+	msg->insertFloat(x);
+	msg->insertFloat(z);
+	msg->insertFloat(y);
+	msg->insertFloat(speed);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
+bool Zone::sendTeleportAck(uint32 moveCount) {
+	uint64 creatureID = clientCore != nullptr ? clientCore->selectedCharacterOid : 0;
+
+	if (creatureID == 0 || client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// TeleportAckCallback reads one int (the header's) and clears the
+	// teleporting flag; the counter follows for good measure.
+	BaseMessage* msg = new ObjectControllerMessage(creatureID, 0x23, 0x13F);
+	msg->insertInt(moveCount);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
+bool Zone::sendObjectMenuSelect(uint64 objectID, uint8 radialID) {
+	if (objectID == 0 || client == nullptr || !isConnected())
+		return false;
+
+	// ObjectMenuSelectCallback reads a long and a byte after the opcode.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x05);
+	msg->insertInt(0x7CA18726);
+	msg->insertLong(objectID);
+	msg->insertByte(radialID);
+
+	client->sendMessage(msg);
+	return true;
 }
 
 SceneObject* Zone::getObject(uint64 objid) {

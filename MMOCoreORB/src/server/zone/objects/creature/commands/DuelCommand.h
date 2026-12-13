@@ -77,6 +77,14 @@ public:
 		if (ghost->isIgnoring(creature->getFirstName()))
 			return GENERALERROR;
 
+		// Server-driven companions do not duel, and are not challenged.
+		auto ownGhost = creature->getPlayerObject();
+
+		if (ghost->isServerControlled() || (ownGhost != nullptr && ownGhost->isServerControlled())) {
+			creature->sendSystemMessage("Companions do not duel.");
+			return GENERALERROR;
+		}
+
 
 		combatManager->requestDuel(creature, targetPlayer);
 

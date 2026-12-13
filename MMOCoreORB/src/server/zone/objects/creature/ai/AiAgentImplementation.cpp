@@ -5,6 +5,7 @@
  *      Author: victor
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include <engine/core/ManagedReference.h>
 #include <server/zone/CloseObjectsVector.h>
 #include <engine/util/u3d/Vector3.h>
@@ -2305,7 +2306,7 @@ void AiAgentImplementation::notifyDespawn(Zone* zone) {
 	notifyObservers(ObserverEventType::CREATUREDESPAWNED);
 
 	if (respawnTimer > 0 && zone != nullptr) {
-		float respawn = respawnTimer * 1000;
+		float respawn = respawnTimer * 1000 * ServerRates::get("NpcRespawnTime");
 
 		if (randomRespawn) {
 			respawn = System::random(respawn) + (respawn / 2.f);

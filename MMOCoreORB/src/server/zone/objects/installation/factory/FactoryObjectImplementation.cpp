@@ -5,6 +5,7 @@
  *      Author: kyle
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/installation/factory/FactoryObject.h"
 #include "server/zone/objects/installation/factory/FactoryHopperObserver.h"
 #include "sui/InsertSchematicSuiCallback.h"
@@ -566,7 +567,7 @@ bool FactoryObjectImplementation::startFactory() {
 	timer = 30;
 	info(true) << "Factory Testing Timer Set To: " << timer;
 #else
-	timer = ((int)schematic->getComplexity()) * 8;
+	timer = Math::max(1, (int)(((int)schematic->getComplexity()) * 8 * ServerRates::get("FactoryTime")));
 #endif
 
 	if (!populateSchematicBlueprint(schematic))

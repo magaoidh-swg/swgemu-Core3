@@ -1,0 +1,84 @@
+{
+  "notes": [
+    "DEAD is CreaturePosture::DEAD (14) and is not passed to setGlobalInt or setGlobalLong. In a screenplay the name DEAD is nil, and a numeric conversion of nil is 0, which is UPRIGHT.",
+    "Screenplay Lua states are created with luaL_openlibs, so os, io and debug exist until a caller removes them.",
+    "There is no instruction limit and no spawn limit in the engine. A loop such as while true do end blocks the thread that entered Lua."
+  ],
+  "globals": {
+    "spawnMobile": {
+      "persistence": "none",
+      "notes": "spawnCreature is called with persistence 0. The mobile is gone after a restart."
+    },
+    "spawnEventMobile": {
+      "persistence": "none",
+      "notes": "Event mobiles are spawned through the creature manager and are not a database row."
+    },
+    "spawnSceneObject": {
+      "persistence": "none",
+      "notes": "createObject is called with persistence 0. The object is gone after a restart."
+    },
+    "giveItem": {
+      "persistence": "database",
+      "destroys_database_rows": true,
+      "notes": "createObject is called with persistence 1, so the item remains in the database. If transferObject fails, the function calls destroyObjectFromDatabase on the new item."
+    },
+    "createEvent": {
+      "notes": "The five-argument form only schedules a task. A sixth argument of true stores a PersistentEvent in the database. A reload does not cancel the task."
+    },
+    "destroyBuilding": {
+      "destroys_database_rows": true,
+      "notes": "Schedules DestroyStructureTask, which destroys the structure."
+    },
+    "checkInt64Lua": {
+      "can_fatal": true,
+      "notes": "Calls fatal() when the integer is at least 0x0100000001000000, which aborts the process."
+    }
+  },
+  "methods": {
+    "LuaCreatureObject.inflictDamage": {
+      "cross_lock": true,
+      "notes": "Locks the victim, then cross-locks the attacker. The attacker pointer is asserted, not null-checked, before the lock."
+    },
+    "LuaCreatureObject.healDamage": {
+      "takes_locker": false,
+      "notes": "Calls healDamage with no Locker."
+    },
+    "LuaSceneObject.destroyObjectFromDatabase": {
+      "destroys_database_rows": true,
+      "notes": "Deletes the object's database row. A player character is a scene object; passing one deletes that character."
+    },
+    "LuaSceneObject.destroyObjectFromWorld": {
+      "notes": "Removes the object from the world. The pointer is stale afterwards."
+    },
+    "LuaAiAgent.doDespawn": {
+      "notes": "Removes the agent from the world and notifies despawn. It does not call destroyObjectFromDatabase. The pointer is stale afterwards."
+    }
+  },
+  "classes": {
+    "LuaCreatureObject": {
+      "nil_dereference": true,
+      "unchecked_cast": true,
+      "notes": "The constructor stores the light userdata with no null check. Methods then use realObject. A pointer of another type is a static cast. CreatureObject(nil):getFirstName() crashes the process."
+    },
+    "LuaAiAgent": {
+      "nil_dereference": true,
+      "unchecked_cast": true,
+      "notes": "Same nil and cast behaviour as LuaCreatureObject. After doDespawn or destroyObjectFromWorld the pointer is dead."
+    },
+    "LuaSceneObject": {
+      "nil_dereference": true,
+      "unchecked_cast": true,
+      "notes": "The constructor does not null-check. _setObject throws on nullptr, but most methods call through realObject with no test."
+    },
+    "LuaTangibleObject": {
+      "nil_dereference": true,
+      "unchecked_cast": true,
+      "notes": "Same wrapper pattern. setLuaStringData is the per-object tag slot."
+    },
+    "LuaPlayerObject": {
+      "nil_dereference": true,
+      "unchecked_cast": true,
+      "notes": "Same wrapper pattern. A creature or building pointer is the wrong type."
+    }
+  }
+}

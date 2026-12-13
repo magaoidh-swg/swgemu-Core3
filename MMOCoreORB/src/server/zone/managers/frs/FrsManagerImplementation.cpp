@@ -1,3 +1,4 @@
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/frs/FrsManager.h"
 #include "server/zone/managers/skill/SkillManager.h"
 #include "server/zone/ZoneServer.h"
@@ -162,6 +163,7 @@ void FrsManagerImplementation::loadLuaConfig() {
 		delete lua;
 		return;
 	}
+	ServerRates::runCustomManagerConfig(lua, "jedi/frs_manager.lua");
 
 	auto zoneServer = this->zoneServer.get();
 
