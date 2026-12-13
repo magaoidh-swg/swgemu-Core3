@@ -57,6 +57,8 @@ namespace {
 	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
 	const float kInventoryDistance = 16.f;
 	const int kPetCallRetryTicks = 300; // 30 s at kTickMs
+	// The longest a login waits for its character's companion dismiss.
+	const int kLoginDismissWaitMs = 5000;
 	// Enemies farther than this from the owner are not fought (metres).
 	const int kDefaultEngageRange = 64;
 	// In combat with nothing to fight for this long: leave combat.
@@ -191,16 +193,31 @@ void CompanionManager::dismissForLogin(CreatureObject* companion) {
 
 	uint64 oid = companion->getObjectID();
 
-	while (isDismissing(oid))
-		Thread::sleep(10);
+	// A dismiss in progress is waited for, but never for long: a login must
+	// not hang on a dismissal that does not finish (#93).
+	auto waitForDismiss = [&](const char* stage) {
+		Time started;
+
+		while (isDismissing(oid)) {
+			if (started.miliDifference() >= kLoginDismissWaitMs) {
+				Logger::console.warning() << "Companions: login of " << oid << " stopped waiting for a dismiss (" << stage << ") after " << kLoginDismissWaitMs << " ms";
+				return;
+			}
+
+			Thread::sleep(10);
+		}
+	};
+
+	waitForDismiss("before");
 
 	auto ghost = companion->getPlayerObject();
 
-	if (ghost != nullptr && ghost->isServerControlled())
+	if (ghost != nullptr && ghost->isServerControlled()) {
+		Logger::console.info(true) << "Companions: " << companion->getFirstName() << " is logging in; dismissing it as a companion";
 		dismissCompanion(companion);
+	}
 
-	while (isDismissing(oid))
-		Thread::sleep(10);
+	waitForDismiss("after");
 }
 
 int CompanionManager::maxCompanionsPerOwner() {

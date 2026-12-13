@@ -444,6 +444,10 @@ public:
 		if (obj != nullptr && obj->isPlayerCreature()) {
 			CreatureObject* player = obj->asCreatureObject();
 
+			// Every character select is logged, so a login that hangs after it
+			// can be told from one that never reached the zone server (#93).
+			Logger::console.info(true) << "SelectCharacter: account " << client->getAccountID() << " selects " << player->getFirstName() << " (" << characterID << ")";
+
 			{
 				Locker peek(player);
 				PlayerObject* loggingGhost = player->getPlayerObject();
