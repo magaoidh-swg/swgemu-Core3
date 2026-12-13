@@ -20,11 +20,15 @@ namespace packets {
 namespace scene {
 	class AttributeListMessage;
 }
+namespace object {
+	class ObjectMenuResponse;
+}
 }
 }
 }
 
 using namespace server::zone::packets::scene;
+using namespace server::zone::packets::object;
 
 // A profession ability the controller uses on its own, handed over by the
 // screenplay (setCompanionActions). "when" is the moment it is tried, "target"
@@ -65,6 +69,8 @@ public:
 	int petCallWait = 300;
 	// Ticks the companion has been in combat with nothing left to fight.
 	int idleCombatTicks = 0;
+	// Has been in the owner's group since the call; leaving it dismisses.
+	bool inOwnerGroup = false;
 	Vector<Reference<CompanionAction*> > actions;
 	// Skill boxes the owner has been told this companion can train, so each is
 	// announced once per call.
@@ -133,6 +139,18 @@ public:
 	// The companion gained experience of this type (PlayerManager::awardExperience,
 	// companion locked). Tells the owner about each box it can now train.
 	void notifyExperience(CreatureObject* companion, const String& xpType);
+
+	// The companion whose inventory holds this item at its top level, when it
+	// belongs to this owner; otherwise nullptr.
+	Reference<CreatureObject*> companionHoldingItem(CreatureObject* owner, SceneObject* item);
+
+	// Radial on an item in a companion's inventory, opened by its owner (owner
+	// and item locked): Equip on <name>, Use for <name>, Take.
+	void fillItemMenu(CreatureObject* owner, SceneObject* item, ObjectMenuResponse* menu);
+
+	// One of those entries chosen (owner locked, item not). True when it was
+	// one of them, so the item's own handler is skipped.
+	bool handleItemMenu(CreatureObject* owner, SceneObject* item, byte selectID);
 
 	bool prepareCompanionTrade(CreatureObject* trader, CreatureObject* target);
 	void acceptCompanionTrade(CreatureObject* trader);

@@ -18,6 +18,8 @@
 #include "server/zone/managers/group/GroupManager.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "server/zone/ZoneClientSession.h"
+#include "server/zone/managers/radial/RadialOptions.h"
+#include "server/zone/packets/object/ObjectMenuResponse.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/managers/skill/SkillManager.h"
 #include "server/zone/packets/scene/AttributeListMessage.h"
@@ -1549,6 +1551,17 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 					view.defenderIds.add(defender->getObjectID());
 			}
 		}
+	}
+
+	// Once in the owner's group, leaving it (a disband, a kick, the owner
+	// leaving) dismisses the companion. One never grouped (the owner is in a
+	// group someone else leads) is left alone.
+	if (view.group != nullptr && companion->getGroup() == view.group.get()) {
+		record->inOwnerGroup = true;
+	} else if (record->inOwnerGroup) {
+		owner->sendSystemMessage(companion->getFirstName() + " has left the group and is dismissed.");
+		dismissCompanion(companion);
+		return;
 	}
 
 	Vector<uint64> memberOids;
@@ -3522,4 +3535,148 @@ int DirectorManager::getCompanionState(lua_State* L) {
 
 int DirectorManager::reviveCompanion(lua_State* L) {
 	return CompanionManager::luaReviveCompanion(L);
+}
+
+// Item radial in a companion's inventory. SERVER_MENU8 to 10 are not used by
+// any item's own menu.
+namespace {
+	const uint8 kItemMenuEquip = RadialOptions::SERVER_MENU8;
+	const uint8 kItemMenuUse = RadialOptions::SERVER_MENU9;
+	const uint8 kItemMenuTake = RadialOptions::SERVER_MENU10;
+}
+
+Reference<CreatureObject*> CompanionManager::companionHoldingItem(CreatureObject* owner, SceneObject* item) {
+	if (owner == nullptr || item == nullptr)
+		return nullptr;
+
+	auto ownerGhost = owner->getPlayerObject();
+
+	if (ownerGhost == nullptr || ownerGhost->isServerControlled())
+		return nullptr;
+
+	ManagedReference<SceneObject*> inventory = item->getParent().get();
+
+	if (inventory == nullptr)
+		return nullptr;
+
+	ManagedReference<SceneObject*> holder = inventory->getParent().get();
+
+	if (holder == nullptr || holder == owner || !holder->isPlayerCreature())
+		return nullptr;
+
+	Reference<CreatureObject*> companion = holder->asCreatureObject();
+
+	if (companion == nullptr || companion->getSlottedObject("inventory") != inventory)
+		return nullptr;
+
+	if (getOwnerOid(companion->getObjectID()) != owner->getObjectID())
+		return nullptr;
+
+	return companion;
+}
+
+void CompanionManager::fillItemMenu(CreatureObject* owner, SceneObject* item, ObjectMenuResponse* menu) {
+	if (menu == nullptr)
+		return;
+
+	Reference<CreatureObject*> companion = companionHoldingItem(owner, item);
+
+	if (companion == nullptr)
+		return;
+
+	String name = companion->getFirstName();
+
+	if (!equipCommandFor(item).isEmpty())
+		menu->addRadialMenuItem(kItemMenuEquip, 3, UnicodeString("Equip on " + name));
+
+	// Use, as the item offers it to the companion holding it: generate a
+	// vehicle or pet from a deed, eat, read a schematic...
+	ObjectMenuResponse probe(companion, item->getObjectID(), 0);
+	item->fillObjectMenuResponse(&probe, companion);
+
+	if (probe.getRadialItemByRadialID(RadialOptions::ITEM_USE) != nullptr)
+		menu->addRadialMenuItem(kItemMenuUse, 3, UnicodeString("Use for " + name));
+
+	menu->addRadialMenuItem(kItemMenuTake, 3, UnicodeString("Take"));
+}
+
+bool CompanionManager::handleItemMenu(CreatureObject* owner, SceneObject* item, byte selectID) {
+	if (selectID != kItemMenuEquip && selectID != kItemMenuUse && selectID != kItemMenuTake)
+		return false;
+
+	Reference<CreatureObject*> companion = companionHoldingItem(owner, item);
+
+	if (companion == nullptr)
+		return false;
+
+	const char* refusal = checkOwnerAndCompanion(owner, companion, kInventoryDistance);
+
+	if (refusal != nullptr) {
+		owner->sendSystemMessage(refusal);
+		return true;
+	}
+
+	String name = companion->getFirstName();
+	String itemName = item->getDisplayedName();
+
+	Locker clock(companion, owner);
+
+	if (companion->isDead() || companion->isIncapacitated()) {
+		owner->sendSystemMessage(name + " cannot do that now.");
+		return true;
+	}
+
+	if (selectID == kItemMenuEquip) {
+		String command = equipCommandFor(item);
+
+		if (command.isEmpty())
+			return true;
+
+		if (companion->isInCombat()) {
+			owner->sendSystemMessage(name + " cannot change equipment in combat.");
+			return true;
+		}
+
+		String args = String::valueOf(companion->getObjectID()) + " 4 0 0 0";
+		int result = runCommand(companion, command, item->getObjectID(), UnicodeString(args));
+
+		if (result == QueueCommand::SUCCESS)
+			owner->sendSystemMessage(name + " equips " + itemName + ".");
+		else
+			owner->sendSystemMessage(name + " cannot equip " + itemName + ".");
+
+		return true;
+	}
+
+	if (selectID == kItemMenuUse) {
+		{
+			Locker itemLock(item, companion);
+			item->handleObjectMenuSelect(companion, RadialOptions::ITEM_USE);
+		}
+
+		// The item's own messages go to the companion, who has no client.
+		owner->sendSystemMessage(name + " uses " + itemName + ".");
+
+		return true;
+	}
+
+	// Take: into the owner's inventory, as a drag would.
+	ManagedReference<SceneObject*> ownerInventory = owner->getSlottedObject("inventory");
+	auto zoneServer = owner->getZoneServer();
+
+	if (ownerInventory == nullptr || zoneServer == nullptr)
+		return true;
+
+	Locker itemLock(item, companion);
+	String error;
+
+	if (ownerInventory->canAddObject(item, -1, error) != 0) {
+		owner->sendSystemMessage("You have no room for " + itemName + ".");
+		return true;
+	}
+
+	if (!zoneServer->getObjectController()->transferObject(item, ownerInventory, -1, true))
+		owner->sendSystemMessage("Could not take " + itemName + ".");
+
+	return true;
 }

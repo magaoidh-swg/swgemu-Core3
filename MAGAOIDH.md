@@ -36,7 +36,12 @@ with no client connection and drives it:
 - equips weapons and armour the owner puts in its inventory;
 - put away when the owner mounts and returned on dismount;
 - death without cloning, revived by the owner;
-- dismissed and saved when the owner logs out, disconnects or changes planet;
+- dismissed and saved when the owner logs out, disconnects or changes planet, and when
+  it leaves the owner's group (a disband, a kick, or the owner leaving);
+- never duels, and cannot be challenged;
+- items in its inventory get "Equip on <name>", "Use for <name>" (when the item has a
+  Use for the companion: generate a vehicle from a deed, eat...) and "Take" on the
+  owner's radial;
 - can be called right after its own logout: a character still link dead in the world
   (logged off outside a safe area) has its logout finished by the call.
 
@@ -54,6 +59,8 @@ Small guards outside the manager: `PlayerObjectImplementation.cpp`,
 `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, the zone components
 and `ServerCore.cpp`. `ContainerComponent::checkContainerPermission` lets the owner open
 and move items in and out of a called companion's inventory.
+`RadialManagerImplementation.cpp` adds and handles the item entries (radial ids 75 to 77).
+`DuelCommand.h` and `CombatManager::requestDuel` refuse duels with a companion.
 `SquadLeaderCommand::checkGroupLeader` accepts a companion whose owner leads the group.
 
 **Companion screenplay** (`MMOCoreORB/bin/scripts/screenplays/companions/`,
