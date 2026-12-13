@@ -5,6 +5,7 @@
  *      Author: victor
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/planet/PlanetManager.h"
 
 #include "server/zone/Zone.h"
@@ -156,6 +157,7 @@ void PlanetManagerImplementation::loadLuaConfig() {
 	lua->init();
 
 	lua->runFile("scripts/managers/planet/planet_manager.lua");
+	ServerRates::runCustomManagerConfig(lua, "planet/planet_manager.lua");
 
 	//Get's the configuration settings object for this planet.
 	LuaObject luaObject = lua->getGlobalObject(planetName);

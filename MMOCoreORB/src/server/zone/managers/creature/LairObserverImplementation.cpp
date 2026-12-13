@@ -3,6 +3,7 @@
 		See file COPYING for copying conditions.
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/creature/LairObserver.h"
 #include "server/zone/objects/tangible/LairObject.h"
 #include "templates/params/ObserverEventType.h"
@@ -636,7 +637,7 @@ void LairObserverImplementation::checkRespawn(LairObject* lair, TangibleObject* 
 	info(true) << "Wild Lair - Name: " << lair->getDisplayedName() << " ID: " << lair->getObjectID() << " Respawning: " << agentTemplate << " in " << randomRespawn << " seconds.";
 #endif // DEBUG_WILD_LAIRS
 
-	spawnTask->schedule(randomRespawn * 1000);
+	spawnTask->schedule(Math::max(5, (int)(randomRespawn * ServerRates::get("LairRespawnTime"))) * 1000);
 }
 
 void LairObserverImplementation::spawnLairMobile(LairObject* lair, int spawnNumber, const String& templateToSpawn, bool spawnPassive) {

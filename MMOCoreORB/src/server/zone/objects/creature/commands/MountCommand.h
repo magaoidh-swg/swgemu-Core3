@@ -8,6 +8,7 @@
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "templates/params/creature/PlayerArrangement.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 class MountCommand : public QueueCommand {
 	Vector<uint32> restrictedBuffCRCs;
@@ -108,6 +109,9 @@ public:
 
 		//We need to crosslock buff and creature below
 		clocker.release();
+
+		// Companions ride their own vehicle or are put away by their control
+		// task (CompanionManager::runControl) within a tick.
 
 		for (int i = 0; i < restrictedBuffCRCs.size(); i++) {
 			uint32 buffCRC = restrictedBuffCRCs.get(i);

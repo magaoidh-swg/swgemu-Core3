@@ -5,7 +5,9 @@
  *      Author: TheAnswer
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include <utility>
 #include <mutex>
 
@@ -241,6 +243,7 @@ void PlayerManagerImplementation::loadLuaConfig() {
 	lua->init();
 
 	lua->runFile("scripts/managers/player_manager.lua");
+	ServerRates::runCustomManagerConfig(lua, "player_manager.lua");
 
 	allowSameAccountPvpRatingCredit = lua->getGlobalInt("allowSameAccountPvpRatingCredit");
 	onlineCharactersPerAccount = lua->getGlobalInt("onlineCharactersPerAccount");
@@ -1251,7 +1254,7 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 			PlayerObject* attackerGhost = destructorCreature->getPlayerObject();
 			PlayerObject* victimGhost = playerCreature->getPlayerObject();
 
-			if (attackerGhost != nullptr && victimGhost != nullptr) {
+			if (attackerGhost != nullptr && victimGhost != nullptr && !victimGhost->isServerControlled()) {
 				FrsData* attackerData = attackerGhost->getFrsData();
 				int attackerCouncil = attackerData->getCouncilType();
 
@@ -1315,6 +1318,13 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureObject* player, int typeofdeath, bool isCombatAction) {
 	if (player == nullptr) {
 		error() << __FILE__ << ":" << __FUNCTION__ << "()" << " player is nullptr";
+		return;
+	}
+
+	auto companionGhost = player->getPlayerObject();
+
+	if (companionGhost != nullptr && companionGhost->isServerControlled()) {
+		CompanionManager::instance()->handleDeath(player, attacker);
 		return;
 	}
 
@@ -1578,6 +1588,13 @@ void PlayerManagerImplementation::sendActivateCloneRequest(CreatureObject* playe
 		return;
 	}
 
+	PlayerObject* controlledGhost = player->getPlayerObject();
+
+	if (controlledGhost != nullptr && controlledGhost->isServerControlled()) {
+		controlledGhost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+		return;
+	}
+
 	PlayerObject* ghost = player->getPlayerObject();
 
 	if (ghost == nullptr)
@@ -1819,10 +1836,11 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 	ManagedReference<SceneObject*> preDesignatedFacility = server->getObject(preDesignatedFacilityOid);
 
 	if (preDesignatedFacility == nullptr || preDesignatedFacility != cloner) {
-		player->addWounds(CreatureAttribute::HEALTH, 100, true, false);
-		player->addWounds(CreatureAttribute::ACTION, 100, true, false);
-		player->addWounds(CreatureAttribute::MIND, 100, true, false);
-		player->addShockWounds(100, true);
+		int clonePenalty = 100 * ServerRates::get("ClonePenalty");
+		player->addWounds(CreatureAttribute::HEALTH, clonePenalty, true, false);
+		player->addWounds(CreatureAttribute::ACTION, clonePenalty, true, false);
+		player->addWounds(CreatureAttribute::MIND, clonePenalty, true, false);
+		player->addShockWounds(clonePenalty, true);
 	}
 
 	if (ConfigManager::instance()->useCovertOvertSystem()) {
@@ -1853,13 +1871,13 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 
 				if (obj->getOptionsBitmask() & OptionBitmask::INSURED) {
 					//1% Decay for insured items
-					obj->inflictDamage(obj, 0, 0.01 * obj->getMaxCondition(), true, true);
+					obj->inflictDamage(obj, 0, ServerRates::get("DeathDecayInsured", 0.01f) * obj->getMaxCondition(), true, true);
 					//Set uninsured
 					uint32 bitmask = obj->getOptionsBitmask() - OptionBitmask::INSURED;
 					obj->setOptionsBitmask(bitmask);
 				} else {
 					//5% Decay for uninsured items
-					obj->inflictDamage(obj, 0, 0.05 * obj->getMaxCondition(), true, true);
+					obj->inflictDamage(obj, 0, ServerRates::get("DeathDecayUninsured", 0.05f) * obj->getMaxCondition(), true, true);
 				}
 
 				// Calculate condition percentage for decay report
@@ -2634,6 +2652,10 @@ int PlayerManagerImplementation::awardExperience(CreatureObject* player, const S
 
 	player->notifyObservers(ObserverEventType::XPAWARDED, player, xp);
 
+	// A companion that can now train a box tells its owner.
+	if (xp > 0 && playerObject->isServerControlled())
+		CompanionManager::instance()->notifyExperience(player, xpType);
+
 	if (sendSystemMessage) {
 		if (xp > 0) {
 			if (spaceBonus) {
@@ -2843,6 +2865,8 @@ void PlayerManagerImplementation::handleAcceptTransactionMessage(CreatureObject*
 		AcceptTransactionMessage* msg = new AcceptTransactionMessage();
 		receiver->sendMessage(msg);
 	}
+
+	CompanionManager::instance()->acceptCompanionTrade(player);
 }
 
 void PlayerManagerImplementation::handleUnAcceptTransactionMessage(CreatureObject* player) {
@@ -3215,6 +3239,8 @@ void PlayerManagerImplementation::handleVerifyTradeMessage(CreatureObject* playe
 
 		receiver->setTradeTargetID(0);
 		player->setTradeTargetID(0);
+	} else {
+		CompanionManager::instance()->verifyCompanionTrade(player);
 	}
 }
 

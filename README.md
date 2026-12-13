@@ -1,3 +1,5 @@
+> **This is the magaoidh-swg fork.** Branch `magaoidh` (default) is upstream `unstable` plus our changes; see [MAGAOIDH.md](MAGAOIDH.md) for what it adds. Branch `unstable` is kept identical to upstream.
+
 # SWGEmu Core3: Recreating the Classic Star Wars Galaxies Experience
 
 ## What is SWGEmu?

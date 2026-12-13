@@ -6,6 +6,8 @@
  */
 
 #include "server/chat/ChatManager.h"
+#include "server/chat/AgentChat.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include "server/zone/ZoneServer.h"
 #include "server/zone/Zone.h"
 #include "server/zone/SpaceZone.h"
@@ -1071,6 +1073,17 @@ void ChatManagerImplementation::broadcastChatMessage(CreatureObject* sourceCreat
 			if (spatialChatTypeSkillNeeded.contains(spatialChatType) && !myGhost->hasAbility(spatialChatTypeSkillNeeded.get(spatialChatType)) && !godMode)
 				return;
 
+			// Spoken orders to the speaker's companions (follow, stay, guard, ...).
+			// Run as a task: CompanionManager takes its own locks, none of the chat path's.
+			if (!myGhost->isServerControlled() && message.length() > 0 && message.length() <= 32) {
+				ManagedReference<CreatureObject*> speaker = sourceCreature;
+				String spoken = message.toString();
+
+				Core::getTaskManager()->executeTask([speaker, spoken] () {
+					CompanionManager::instance()->handleOwnerSpeech(speaker, spoken);
+				}, "CompanionVoiceOrderLambda");
+			}
+
 			if (sourceCreature->getObserverCount(ObserverEventType::SPATIALCHATSENT)) {
 				ManagedReference<ChatMessage*> chatMessage = new ChatMessage();
 				chatMessage->setString(message.toString());
@@ -1503,6 +1516,26 @@ void ChatManagerImplementation::handleChatInstantMessageToCharacter(ChatInstantM
 	}
 
 	uint64 receiverObjectID = server->getPlayerManager()->getObjectID(fname);
+
+	// A tell to the agent's name (Core3.AgentChat.Name) goes to the agent,
+	// unless a real character has that name. Anyone who may not reach the
+	// agent gets the same answer as for a name nobody has.
+	if (receiverObjectID == 0 && AgentChat::instance()->isAgentName(fname)) {
+		auto result = AgentChat::instance()->receiveTell(sender, message->getMessage());
+		int status = -1;
+
+		if (result == AgentChat::QUEUED)
+			status = IM_SUCCESS;
+		else if (result == AgentChat::NOT_CONNECTED)
+			status = IM_OFFLINE;
+		else if (result == AgentChat::TOO_LONG)
+			status = IM_TOOLONG;
+
+		if (status >= 0) {
+			sender->sendMessage(new ChatOnSendInstantMessage(sequence, status));
+			return;
+		}
+	}
 
 	if (receiverObjectID == 0) {
 		StringIdChatParameter noexist;

@@ -2,6 +2,7 @@
 				Copyright <SWGEmu>
 		See file COPYING for copying conditions.*/
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/resource/ResourceManager.h"
 #include "ResourceShiftTask.h"
 #include "resourcespawner/SampleTask.h"
@@ -88,6 +89,7 @@ bool ResourceManagerImplementation::loadConfigData() {
 		delete lua;
 		return false;
 	}
+	ServerRates::runCustomManagerConfig(lua, "resource_manager.lua");
 
 	bool loadFromScript = lua->getGlobalInt("buildInitialResourcesFromScript");
 

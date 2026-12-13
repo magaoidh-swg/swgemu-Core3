@@ -5,6 +5,7 @@
  *      Author: Kyle
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/scene/variables/StringId.h"
 #include "server/zone/objects/player/sessions/crafting/CraftingSession.h"
 #include "server/zone/managers/player/PlayerManager.h"
@@ -1396,11 +1397,11 @@ void CraftingSessionImplementation::createPrototype(int clientCounter, bool crea
 		int xp = manufactureSchematic->getDraftSchematic()->getXpAmount();
 
 		if (createItem) {
-			startCreationTasks(manufactureSchematic->getComplexity() * 2, false);
+			startCreationTasks(Math::max(1, (int)(manufactureSchematic->getComplexity() * 2 * ServerRates::get("CraftingTime"))), false);
 
 		} else {
 			// This is for practicing
-			startCreationTasks(manufactureSchematic->getComplexity() * 2, true);
+			startCreationTasks(Math::max(1, (int)(manufactureSchematic->getComplexity() * 2 * ServerRates::get("CraftingTime"))), true);
 			xp = round(xp * 1.05f);
 		}
 

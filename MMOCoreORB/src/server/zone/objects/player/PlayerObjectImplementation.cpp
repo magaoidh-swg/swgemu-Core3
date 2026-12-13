@@ -2,7 +2,9 @@
 				Copyright <SWGEmu>
 		See file COPYING for copying conditions. */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/player/PlayerObject.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 #include "server/zone/managers/object/ObjectManager.h"
 #include "server/zone/managers/player/PlayerManager.h"
@@ -2335,6 +2337,11 @@ void PlayerObjectImplementation::addIncapacitationTime() {
 }
 
 void PlayerObjectImplementation::logout(bool doLock) {
+	if (serverControlled)
+		return;
+
+	// Companions are not dismissed here: this only starts the logout, which can
+	// still be cancelled. disconnect() and setLinkDead() dismiss them.
 	Locker _locker(parent.get());
 
 	try {
@@ -2386,7 +2393,7 @@ void PlayerObjectImplementation::doRecovery(int latency) {
 		return;
 	}
 
-	if (isLinkDead()) {
+	if (isLinkDead() && !serverControlled) {
 		if (logoutTimeStamp.isPast()) {
 			info("unloading link dead player");
 
@@ -2413,12 +2420,13 @@ void PlayerObjectImplementation::doRecovery(int latency) {
 		Time currentTime;
 
 		int timeDelta = currentTime.getMiliTime() - lastDigestion.getMiliTime();
-		int fillingReduction = timeDelta / 18000;
+		int digestMs = (int)(18000 * ServerRates::get("DigestionInterval"));
+		int fillingReduction = timeDelta / digestMs;
 
 		doDigest(fillingReduction);
 
 		lastDigestion.updateToCurrentTime();
-		cooldownTimerMap->updateToCurrentAndAddMili("digestEvent", 18000);
+		cooldownTimerMap->updateToCurrentAndAddMili("digestEvent", digestMs);
 	}
 
 	if (isOnline()) {
@@ -2547,10 +2555,15 @@ void PlayerObjectImplementation::activateForcePowerRegen() {
 }
 
 void PlayerObjectImplementation::setLinkDead(bool isSafeLogout) {
+	if (serverControlled)
+		return;
+
 	CreatureObject* creature = dynamic_cast<CreatureObject*>(parent.get().get());
 
 	if (creature == nullptr)
 		return;
+
+	CompanionManager::instance()->dismissForOwner(creature);
 
 	onlineStatus = LINKDEAD;
 
@@ -2573,6 +2586,27 @@ void PlayerObjectImplementation::setLinkDead(bool isSafeLogout) {
 	notifyOffline();
 
 	creature->clearQueueActions(false);
+}
+
+void PlayerObjectImplementation::markServerControlledOnline() {
+	serverControlled = true;
+	onlineStatus = ONLINE;
+
+	clearPlayerBit(PlayerBitmasks::LD, true);
+
+	// Combat commands refuse a player flagged away from keyboard.
+	if (isAFK())
+		clearPlayerBit(PlayerBitmasks::AFK, true);
+
+	removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
+	activateRecovery();
+}
+
+void PlayerObjectImplementation::stopRecoveryEvent() {
+	if (recoveryEvent != nullptr) {
+		recoveryEvent->cancel();
+		recoveryEvent = nullptr;
+	}
 }
 
 void PlayerObjectImplementation::setOnline() {
@@ -2634,6 +2668,11 @@ void PlayerObjectImplementation::disconnect(bool closeClient, bool doLock) {
 
 	if (creature == nullptr)
 		return;
+
+	if (serverControlled)
+		return;
+
+	CompanionManager::instance()->dismissForOwner(creature);
 
 	setLastLogoutWorldPosition();
 

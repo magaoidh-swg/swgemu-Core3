@@ -16,6 +16,7 @@
 #include "server/zone/packets/scene/LightUpdateTransformWithParentMessage.h"
 #include "templates/building/SharedBuildingObjectTemplate.h"
 #include "server/zone/objects/intangible/TheaterObject.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 void GroundZoneComponent::notifyInsertToZone(SceneObject* sceneObject, Zone* newZone) const {
 	debug("inserting to zone");
@@ -267,6 +268,8 @@ void GroundZoneComponent::updateZoneWithParent(SceneObject* sceneObject, SceneOb
 }
 
 void GroundZoneComponent::switchZone(SceneObject* sceneObject, const String& newTerrainName, float newPostionX, float newPositionZ, float newPositionY, uint64 parentID, bool toggleInvisibility, int playerArrangement) const {
+	CompanionManager::instance()->dismissIfLeavingZone(sceneObject, newTerrainName);
+
 	Zone* zone = sceneObject->getZone();
 	ManagedReference<SceneObject*> thisLocker = sceneObject;
 

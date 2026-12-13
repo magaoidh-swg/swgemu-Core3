@@ -10,6 +10,7 @@
 #include "server/zone/objects/building/BuildingObject.h"
 #include "server/zone/packets/object/ObjectMenuResponse.h"
 #include "server/zone/ZoneServer.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 RadialManagerImplementation::RadialManagerImplementation(ZoneServer* server) : ManagedObjectImplementation(), Logger() {
 	setLoggingName("RadialManager");
@@ -31,6 +32,9 @@ void RadialManagerImplementation::handleObjectMenuRequest(CreatureObject* player
 		debug("entering object menu request");
 
 		menuObject->fillObjectMenuResponse(defaultMenuResponse, player);
+
+		// An item in one of the player's companions' inventories.
+		CompanionManager::instance()->fillItemMenu(player, menuObject, defaultMenuResponse);
 	}
 
 	defaultMenuResponse->finish();
@@ -62,6 +66,12 @@ void RadialManagerImplementation::handleObjectMenuSelect(CreatureObject* player,
 
 	try {
 		Locker locker(player);
+
+		// Equip on, Use for and Take, on an item in one of the player's
+		// companions' inventories. It locks the companion, then the item.
+		if (CompanionManager::instance()->handleItemMenu(player, selectedObject, selectID))
+			return;
+
 		Locker clocker(selectedObject, player);
 
 		ManagedReference<BuildingObject*> rootParent = cast<BuildingObject*>(selectedObject->getRootParent());

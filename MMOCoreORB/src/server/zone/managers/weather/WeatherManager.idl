@@ -110,6 +110,12 @@ class WeatherManager extends ManagedService implements Logger {
 	public native void disableWeather(CreatureObject player);
 	public native void changeWeather(CreatureObject player, int newWeather);
 
+	/**
+	 * Holds the weather at one value (0 clear to 4 worst) and stops the automatic
+	 * changes, with no player to report to. enableWeather starts them again.
+	 */
+	public native void setFixedWeather(int newWeather);
+
 	public boolean isWeatherEnabled() {
 		return weatherEnabled;
 	}

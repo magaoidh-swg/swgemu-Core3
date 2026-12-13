@@ -601,4 +601,17 @@ class WeaponObject extends TangibleObject {
 	public int getTotalWearableSkillMods() {
 		return wearableSkillMods.size();
 	}
+
+	// Screenplay setters for fields that already had getters. No new members.
+	public void setArmorPiercing(int value) {
+		armorPiercing = value;
+	}
+
+	public void setDamageType(int value) {
+		damageType = value;
+	}
+
+	public void setPointBlankRange(int value) {
+		pointBlankRange = value;
+	}
 }

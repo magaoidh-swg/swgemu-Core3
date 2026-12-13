@@ -142,6 +142,30 @@ class RevivePack extends PharmaceuticalObject {
 		return mindHealed;
 	}
 
+	public void setHealthWoundHealed(float value) {
+		healthWoundHealed = value;
+	}
+
+	public void setHealthHealed(float value) {
+		healthHealed = value;
+	}
+
+	public void setActionWoundHealed(float value) {
+		actionWoundHealed = value;
+	}
+
+	public void setActionHealed(float value) {
+		actionHealed = value;
+	}
+
+	public void setMindWoundHealed(float value) {
+		mindWoundHealed = value;
+	}
+
+	public void setMindHealed(float value) {
+		mindHealed = value;
+	}
+
 	@dirty
 	public boolean isRevivePack() {
 		return true;
