@@ -37,6 +37,9 @@ Every feature follows [docs/process/feature-template.md](docs/process/feature-te
 Every pull request that adds, moves or removes a feature updates its system doc and
 the inventory.
 
+Coding agents: [AGENTS.md](AGENTS.md) and the skills in `.agents/skills/` (Claude Code:
+`.claude/skills/`) say how to work here, build and test, and deploy.
+
 ## Building and testing
 
 [docs/building.md](docs/building.md),
