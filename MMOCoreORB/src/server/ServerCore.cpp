@@ -24,6 +24,7 @@
 #include "server/zone/managers/object/ObjectManager.h"
 #include "templates/manager/TemplateManager.h"
 #include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 #include "server/zone/managers/director/DirectorManager.h"
 #include "server/zone/managers/collision/NavMeshManager.h"
 #include "server/zone/managers/name/NameManager.h"
@@ -559,6 +560,26 @@ void ServerCore::registerConsoleCommmands() {
 		try {
 			if (!lua->checkStack(0)) {
 				error() << "Warning Lua Stack is not clean!";
+				lua_settop(L, 0);
+			}
+
+			// An undefined module or function made the call below panic and
+			// leave the stack dirty for the next command (openclaw-swg#18).
+			lua_getglobal(L, module.toCharArray());
+			bool defined = lua_istable(L, -1);
+
+			if (defined) {
+				lua_getfield(L, -1, function.toCharArray());
+				defined = lua_isfunction(L, -1);
+				lua_pop(L, 1);
+			}
+
+			lua_pop(L, 1);
+
+			if (!defined) {
+				System::out << "Failed to runLuaFunction " << module << ":" << function << ": not defined" << endl;
+
+				return ERROR;
 			}
 
 			UniqueReference<LuaFunction*> func(lua->createFunction(module, function, 1));
@@ -594,6 +615,8 @@ void ServerCore::registerConsoleCommmands() {
 			}
 		} catch (const Exception& e) {
 			System::out << "Exception in runLuaFunction " << module << ":" << function << " - " << e.getMessage() << endl << Lua::dumpStack(L);
+			lua_settop(L, 0);
+			cmdResult = ERROR;
 		}
 
 		return cmdResult;
@@ -903,6 +926,8 @@ void ServerCore::shutdown() {
 
 	if (zoneServer != nullptr) {
 		zoneServer->setServerStateShuttingDown();
+
+		CompanionManager::instance()->dismissAll();
 
 		Thread::sleep(2000);
 

@@ -3221,6 +3221,10 @@ void CombatManager::requestDuel(CreatureObject* player, CreatureObject* targetPl
 	PlayerObject* ghost = player->getPlayerObject();
 	PlayerObject* targetGhost = targetPlayer->getPlayerObject();
 
+	// Server-driven companions do not duel (DuelCommand says why).
+	if (ghost == nullptr || targetGhost == nullptr || ghost->isServerControlled() || targetGhost->isServerControlled())
+		return;
+
 	if (ghost->requestedDuelTo(targetPlayer)) {
 		StringIdChatParameter stringId("duel", "already_challenged");
 		stringId.setTT(targetPlayer->getObjectID());

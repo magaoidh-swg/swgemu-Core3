@@ -10,6 +10,7 @@
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/objects/player/sessions/SlicingSession.h"
+#include "server/zone/managers/companion/CompanionManager.h"
 
 int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* object, int containmentType, String& errorDescription) const {
 	if (sceneObject == object) {
@@ -29,6 +30,11 @@ int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* obje
 
 
 		if (containerFactoryParent != nullptr) {
+			errorDescription = "@container_error_message:container28";
+			return TransferErrorCode::CANTADD;
+		} else if (objPlayerParent != nullptr && containerPlayerParent != nullptr && objPlayerParent != containerPlayerParent) {
+			// From one character to another: only possible through a companion's
+			// inventory. No-trade stays with its character, as in the trade window.
 			errorDescription = "@container_error_message:container28";
 			return TransferErrorCode::CANTADD;
 		} else if (objPlayerParent == nullptr && objCreatureParent == nullptr && objNpcCreatureParent == nullptr && objBuildingParent != nullptr) {
@@ -177,6 +183,22 @@ bool ContainerComponent::checkContainerPermission(SceneObject* sceneObject, Crea
 	}
 
 	ManagedReference<SceneObject*> parent = sceneObject->getParent().get();
+
+	// A called companion's owner, standing near it, may open its inventory and
+	// move items in and out. Bags inside inherit this. Only the inventory:
+	// equipment stays closed. Other commands use MOVEOUT as their "may take"
+	// check (destroy, give, sell), hence the distance as well.
+	if ((permission == ContainerPermissions::OPEN || permission == ContainerPermissions::MOVEIN || permission == ContainerPermissions::MOVEOUT)
+		&& parent != nullptr && parent->isPlayerCreature() && parent->getSlottedObject("inventory") == sceneObject) {
+		CreatureObject* holder = parent->asCreatureObject();
+		PlayerObject* holderGhost = holder != nullptr ? holder->getPlayerObject() : nullptr;
+
+		if (holderGhost != nullptr && holderGhost->isServerControlled()
+			&& creature->getWorldPosition().squaredDistanceTo(holder->getWorldPosition()) <= 16.f * 16.f
+			&& CompanionManager::instance()->getOwnerOid(holder->getObjectID()) == creature->getObjectID()) {
+			return true;
+		}
+	}
 
 	if (permission != ContainerPermissions::MOVECONTAINER && permissions->hasInheritPermissionsFromParent() && parent != nullptr && parent != sceneObject) {
 		return parent->checkContainerPermission(creature, permission);

@@ -4,6 +4,7 @@
 
 
 #include "NameManager.h"
+#include "server/chat/AgentChat.h"
 #include "engine/lua/Lua.h"
 #include <regex>
 
@@ -325,6 +326,12 @@ int NameManager::validateName(const String& name, int species) const {
 
 	if (name.isEmpty())
 		return NameManagerResult::DECLINED_EMPTY;
+
+	// The dungeon master agent answers tells to this name (Core3.AgentChat.Name).
+	int space = name.indexOf(' ');
+
+	if (AgentChat::instance()->isAgentName(space < 0 ? name : name.subString(0, space)))
+		return NameManagerResult::DECLINED_RESERVED;
 
 	int fullMaxLength = firstNameRules->getMaxChars() + lastNameRules->getMaxChars() + 1;
 
