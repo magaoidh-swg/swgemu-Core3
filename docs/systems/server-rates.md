@@ -84,6 +84,12 @@ zone processing threads (`SWGPRECU_ZONE_THREADS`).
   to glow, the old man's visits, one quest per phase). A phase change already
   scheduled with the old length is brought forward once at start.
 - Theme park credit rewards × 5 (wraps `ThemeParkLogic:giveCredits`).
+- City landing (stock GCW event: the planet's controlling faction lands, Darth
+  Vader or Leia Organa walks through the city and speaks): rolled at 50% every hour
+  (stock 15% every 6 hours). Start one on demand, for the dungeon master or an
+  admin: `runLuaFunction ServerProfile:cityLanding` (random city) or
+  `ServerProfile:cityLanding:<n>` with 1 Coronet, 2 Bela Vistal, 3 Theed, 4 Moenia,
+  5 Bestine, 6 Anchorhead.
 
 Not changed: FRS intervals, the village badge requirement, PvP mode, debug and
 verbose flags, `Tweaks.StructureObject.DestoryOrphans`, `AuctionManager.Startup.ExpireInvalid`.
