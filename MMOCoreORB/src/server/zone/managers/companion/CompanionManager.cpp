@@ -17,6 +17,7 @@
 #include "server/zone/managers/director/DirectorManager.h"
 #include "server/zone/managers/group/GroupManager.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
+#include "server/zone/ZoneClientSession.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/managers/skill/SkillManager.h"
 #include "server/zone/packets/scene/AttributeListMessage.h"
@@ -887,25 +888,43 @@ String CompanionManager::spawnCompanion(CreatureObject* owner, uint64 characterO
 	if (!ownsCharacter(ownerGhost->getAccountID(), characterOid, zoneServer->getGalaxyID()))
 		return "character not found";
 
-	if (companion->getClient() != nullptr)
+	// A link-dead character's client is the dead session its logout left behind
+	// (PlayerDisconnectEvent marks it link dead before disconnect() could clear
+	// it): nobody is playing it.
+	auto playedByClient = [&]() {
+		return companion->getClient() != nullptr && !ghost->isLinkDead();
+	};
+
+	if (playedByClient())
 		return "already in the world or has a client";
 
 	{
 		Locker lock(companion);
 
-		if (companion->getClient() != nullptr)
+		if (playedByClient())
 			return "already in the world or has a client";
 
 		// A character logged off outside a safe area stays in the world, link
 		// dead, for Core3.PlayerObject.LinkDeadDelay (3 minutes). Its player has
-		// left, so finish that logout now. unload() drops this lock in leaveGroup:
-		// the dismissing mark refuses a second call meanwhile.
-		if (companion->getZone() != nullptr && ghost->isLinkDead() && !ghost->isServerControlled()) {
+		// left, so finish that logout now and drop the dead session. unload()
+		// drops this lock in leaveGroup: the dismissing mark refuses a second
+		// call meanwhile.
+		if (ghost->isLinkDead() && !ghost->isServerControlled()) {
 			if (!beginDismissing(characterOid))
 				return "already called";
 
-			ghost->unload();
+			if (companion->getZone() != nullptr)
+				ghost->unload();
+
 			ghost->setOffline();
+
+			ManagedReference<ZoneClientSession*> staleClient = companion->getClient();
+
+			if (staleClient != nullptr) {
+				staleClient->closeConnection(false, true);
+				companion->setClient(nullptr);
+			}
+
 			endDismissing(characterOid);
 
 			if (companion->getClient() != nullptr)
