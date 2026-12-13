@@ -5,6 +5,7 @@
  *      Author: TheAnswer
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/managers/companion/CompanionManager.h"
 #include <utility>
@@ -242,6 +243,7 @@ void PlayerManagerImplementation::loadLuaConfig() {
 	lua->init();
 
 	lua->runFile("scripts/managers/player_manager.lua");
+	ServerRates::runCustomManagerConfig(lua, "player_manager.lua");
 
 	allowSameAccountPvpRatingCredit = lua->getGlobalInt("allowSameAccountPvpRatingCredit");
 	onlineCharactersPerAccount = lua->getGlobalInt("onlineCharactersPerAccount");
@@ -1834,10 +1836,11 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 	ManagedReference<SceneObject*> preDesignatedFacility = server->getObject(preDesignatedFacilityOid);
 
 	if (preDesignatedFacility == nullptr || preDesignatedFacility != cloner) {
-		player->addWounds(CreatureAttribute::HEALTH, 100, true, false);
-		player->addWounds(CreatureAttribute::ACTION, 100, true, false);
-		player->addWounds(CreatureAttribute::MIND, 100, true, false);
-		player->addShockWounds(100, true);
+		int clonePenalty = 100 * ServerRates::get("ClonePenalty");
+		player->addWounds(CreatureAttribute::HEALTH, clonePenalty, true, false);
+		player->addWounds(CreatureAttribute::ACTION, clonePenalty, true, false);
+		player->addWounds(CreatureAttribute::MIND, clonePenalty, true, false);
+		player->addShockWounds(clonePenalty, true);
 	}
 
 	if (ConfigManager::instance()->useCovertOvertSystem()) {
@@ -1868,13 +1871,13 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 
 				if (obj->getOptionsBitmask() & OptionBitmask::INSURED) {
 					//1% Decay for insured items
-					obj->inflictDamage(obj, 0, 0.01 * obj->getMaxCondition(), true, true);
+					obj->inflictDamage(obj, 0, ServerRates::get("DeathDecayInsured", 0.01f) * obj->getMaxCondition(), true, true);
 					//Set uninsured
 					uint32 bitmask = obj->getOptionsBitmask() - OptionBitmask::INSURED;
 					obj->setOptionsBitmask(bitmask);
 				} else {
 					//5% Decay for uninsured items
-					obj->inflictDamage(obj, 0, 0.05 * obj->getMaxCondition(), true, true);
+					obj->inflictDamage(obj, 0, ServerRates::get("DeathDecayUninsured", 0.05f) * obj->getMaxCondition(), true, true);
 				}
 
 				// Calculate condition percentage for decay report

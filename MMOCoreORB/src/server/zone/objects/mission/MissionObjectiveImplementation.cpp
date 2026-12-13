@@ -5,6 +5,7 @@
  *      Author: victor
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/mission/MissionObjective.h"
 #include "server/zone/objects/mission/MissionObserver.h"
@@ -122,8 +123,9 @@ void MissionObjectiveImplementation::awardFactionPoints() {
 	if(mission == nullptr)
 		return;
 
-	int factionPointsRebel = mission->getRewardFactionPointsRebel();
-	int factionPointsImperial = mission->getRewardFactionPointsImperial();
+	float factionRate = ServerRates::get("MissionFactionPoints");
+	int factionPointsRebel = mission->getRewardFactionPointsRebel() * factionRate;
+	int factionPointsImperial = mission->getRewardFactionPointsImperial() * factionRate;
 
 	if ((factionPointsRebel <= 0 && factionPointsImperial <= 0) || mission->getFaction() == Factions::FACTIONNEUTRAL) {
 		return;

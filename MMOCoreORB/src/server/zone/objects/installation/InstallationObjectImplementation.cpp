@@ -5,6 +5,7 @@
  *      Author: crush
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/installation/InstallationObject.h"
 #include "sui/InsertPowerSuiCallback.h"
 
@@ -389,7 +390,7 @@ void InstallationObjectImplementation::updateHopper(Time& workingTime, bool shut
 
 	int elapsedTime = (harvestUntil - lastHopperUpdate);
 
-	float harvestAmount = (elapsedTime / 60.0) * (spawnDensity * getExtractionRate());
+	float harvestAmount = (elapsedTime / 60.0) * (spawnDensity * getExtractionRate()) * ServerRates::get("HarvesterOutput");
 
 	int availableCapacity = (int)(getHopperSizeMax() - getHopperSize());
 	harvestAmount = harvestAmount > availableCapacity ? availableCapacity : harvestAmount;

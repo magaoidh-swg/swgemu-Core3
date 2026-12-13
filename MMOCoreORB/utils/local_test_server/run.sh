@@ -109,6 +109,13 @@ Core3.SpaceZonesEnabled = {}
 Core3.RESTServerPort = 0
 EOF
 
+# Extra settings for a test, for example a server profile's Core3.Rates block
+# (docs/systems/server-rates.md): appended when the file exists.
+if [ -f "$SWG_TEST/config-extra.lua" ]; then
+  cat "$SWG_TEST/config-extra.lua" >> "$run/conf/config-local.lua"
+  say "appended $SWG_TEST/config-extra.lua to config-local.lua"
+fi
+
 say "zones: $zones (SWG_TEST_ZONES to change)"
 say "starting core3 in $run; type 'shutdown 0' at the console to save and stop"
 cd "$run"

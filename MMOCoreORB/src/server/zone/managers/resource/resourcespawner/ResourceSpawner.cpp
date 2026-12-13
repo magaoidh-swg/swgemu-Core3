@@ -2,6 +2,7 @@
  				Copyright <SWGEmu>
 		See file COPYING for copying conditions. */
 
+#include "server/zone/managers/ServerRates.h"
 #include "ResourceSpawner.h"
 #include "server/zone/Zone.h"
 #include "server/zone/objects/player/PlayerObject.h"
@@ -38,7 +39,7 @@ ResourceSpawner::ResourceSpawner(ManagedReference<ZoneServer*> serv,
 
 	nameManager = processor->getNameManager();
 	objectManager = server->getObjectManager();
-	samplingMultiplier = 1; //should be 1 for normal use
+	samplingMultiplier = ServerRates::get("SamplingAmount"); // 1 is stock; server rates (#99)
 
 	minimumPool = new MinimumPool(this);
 	fixedPool = new FixedPool(this);
@@ -600,6 +601,13 @@ int ResourceSpawner::randomizeValue(int min, int max) {
 
 	if (min > lowerGateOverride)
 		min = lowerGateOverride;
+
+	// Server rates (#99): ResourceQualityFloor (0 to 1) raises the lowest roll
+	// to that fraction of the range, so new spawns are good.
+	float qualityFloor = ServerRates::get("ResourceQualityFloor", 0.f);
+
+	if (qualityFloor > 0.f && max > min)
+		min = Math::min(max, min + (int)((max - min) * qualityFloor));
 
 	int randomStat = System::random(max - min) + min;
 

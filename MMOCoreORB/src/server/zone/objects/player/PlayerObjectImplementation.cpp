@@ -2,6 +2,7 @@
 				Copyright <SWGEmu>
 		See file COPYING for copying conditions. */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/player/PlayerObject.h"
 #include "server/zone/managers/companion/CompanionManager.h"
 
@@ -2419,12 +2420,13 @@ void PlayerObjectImplementation::doRecovery(int latency) {
 		Time currentTime;
 
 		int timeDelta = currentTime.getMiliTime() - lastDigestion.getMiliTime();
-		int fillingReduction = timeDelta / 18000;
+		int digestMs = (int)(18000 * ServerRates::get("DigestionInterval"));
+		int fillingReduction = timeDelta / digestMs;
 
 		doDigest(fillingReduction);
 
 		lastDigestion.updateToCurrentTime();
-		cooldownTimerMap->updateToCurrentAndAddMili("digestEvent", 18000);
+		cooldownTimerMap->updateToCurrentAndAddMili("digestEvent", digestMs);
 	}
 
 	if (isOnline()) {

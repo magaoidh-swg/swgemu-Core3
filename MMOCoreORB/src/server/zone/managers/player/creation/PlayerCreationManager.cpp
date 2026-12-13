@@ -3,6 +3,7 @@
 		See file COPYING for copying conditions.
 */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/db/ServerDatabase.h"
 #include "PlayerCreationManager.h"
 #include "server/zone/managers/player/PlayerManager.h"
@@ -263,6 +264,7 @@ void PlayerCreationManager::loadLuaConfig() {
 	lua->init();
 
 	lua->runFile("scripts/managers/player_creation_manager.lua");
+	ServerRates::runCustomManagerConfig(lua, "player_creation_manager.lua");
 
 	startingCash = lua->getGlobalInt("startingCash");
 	startingBank = lua->getGlobalInt("startingBank");
