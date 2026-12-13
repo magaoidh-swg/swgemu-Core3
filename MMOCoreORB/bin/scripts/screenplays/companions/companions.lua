@@ -1069,18 +1069,22 @@ function Companions:ensureDevice(pPlayer, pDatapad, name)
 	if existing == nil and type(SceneObject) == "function" then
 		local ok, size = pcall(function() return SceneObject(pDatapad):getContainerObjectsSize() end)
 		size = ok and size or 0
+		-- Collect first: destroying a legacy entry below shrinks the datapad, and
+		-- indexing past its end aborted the login hooks (#93).
+		local items = {}
 		for i = 0, size - 1 do
 			local found, pItem = pcall(function() return SceneObject(pDatapad):getContainerObject(i) end)
-			if found and pItem ~= nil then
-				local pathOk, path = pcall(function() return SceneObject(pItem):getTemplateObjectPath() end)
-				if pathOk and path == self.TEMPLATE and self:deviceName(pItem) == name then
-					existing = pItem
-					break
-				end
-				-- An old scroll entry for this companion: replaced below.
-				if pathOk and path == self.LEGACY_TEMPLATE and self:deviceName(pItem) == name and self:ownsDevice(pPlayer, pItem) then
-					self:destroyDevice(pItem)
-				end
+			if found and pItem ~= nil then table.insert(items, pItem) end
+		end
+		for _, pItem in ipairs(items) do
+			local pathOk, path = pcall(function() return SceneObject(pItem):getTemplateObjectPath() end)
+			if pathOk and path == self.TEMPLATE and self:deviceName(pItem) == name then
+				existing = pItem
+				break
+			end
+			-- An old scroll entry for this companion: replaced below.
+			if pathOk and path == self.LEGACY_TEMPLATE and self:deviceName(pItem) == name and self:ownsDevice(pPlayer, pItem) then
+				self:destroyDevice(pItem)
 			end
 		end
 	end
