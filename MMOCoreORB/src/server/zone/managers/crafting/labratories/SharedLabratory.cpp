@@ -2,6 +2,7 @@
  				Copyright <SWGEmu>
 		See file COPYING for copying conditions. */
 
+#include "server/zone/managers/ServerRates.h"
 #include "SharedLabratory.h"
 #include "server/zone/managers/crafting/CraftingManager.h"
 #include "server/zone/objects/tangible/misc/CustomIngredient.h"
@@ -171,7 +172,7 @@ int SharedLabratory::calculateAssemblySuccess(CreatureObject* player,DraftSchema
 		}
 	}
 
-	int luckRoll = System::random(100) + cityBonus;
+	int luckRoll = System::random(100) + cityBonus + ServerRates::getInt("CraftingLuckBonus", 0);
 
 	if(luckRoll > (95 - craftbonus))
 		return CraftingManager::AMAZINGSUCCESS;

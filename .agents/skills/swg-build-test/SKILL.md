@@ -54,6 +54,17 @@ linked from the WSL checkout, so a rebuild or Lua edit applies at the next start
 - Logs: `console.log` (console), `~/swg-test/bin/log/core3.log` (everything, including
   logins), `~/swg-test/bin/log/player.log` (per player, JSON; **C++ exceptions during a
   command or a login are only here**).
+- After every start, grep `console.log` for `failed to parse` (a broken
+  `config-local.lua` silently runs the server on defaults) and `attempt to` (Lua
+  errors).
+- Server settings for a test: put a config block in `~/swg-test/config-extra.lua`;
+  `run.sh` appends it to `config-local.lua` (the hyper profile block lives in the
+  deployment's entrypoint; copy it from there).
+- Measure, don't assume: a throwaway console function can generate loot into a test
+  character's inventory and count tiers, read a skill's training cost, or print a
+  screenplay field (skill `swg-tuning`, "Traps").
+- A header change (`Skill.h`, `ServerRates.h`) rebuilds most of the server: about
+  10 to 15 minutes.
 
 ## Headless client (in-game tests)
 

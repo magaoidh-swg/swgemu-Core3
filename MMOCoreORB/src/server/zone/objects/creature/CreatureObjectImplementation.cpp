@@ -2,6 +2,7 @@
  				Copyright <SWGEmu>
 		See file COPYING for copying conditions. */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/objects/creature/CreatureObject.h"
 #include "server/zone/objects/creature/ai/AiAgent.h"
 #include "server/zone/objects/creature/ai/HelperDroidObject.h"
@@ -1434,7 +1435,9 @@ int CreatureObjectImplementation::addWounds(int type, int value, bool notifyClie
 
 	setWounds(type, newValue, notifyClient);
 
-	if (doShockWounds) {
+	// Server rates (#99): BattleFatigueChance (0 to 1) is the share of wounds
+	// that also add battle fatigue; 1 is stock.
+	if (doShockWounds && System::random(999) < (int)(ServerRates::get("BattleFatigueChance") * 1000)) {
 		addShockWounds(1, true);
 	}
 

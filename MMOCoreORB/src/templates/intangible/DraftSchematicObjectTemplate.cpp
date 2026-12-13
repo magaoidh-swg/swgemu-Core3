@@ -7,6 +7,7 @@
 
 #include "DraftSchematicObjectTemplate.h"
 #include "templates/manager/TemplateManager.h"
+#include "server/zone/managers/ServerRates.h"
 
 DraftSchematicObjectTemplate::DraftSchematicObjectTemplate() {
 	craftingToolTab = 0;
@@ -230,7 +231,14 @@ void DraftSchematicObjectTemplate::readObject(LuaObject* templateData) {
 				ingredientTitleNames->get(i));
 		newSlot->setSlotType(ingredientSlotType->get(i));
 		newSlot->setResourceType(resourceTypes->get(i));
-		newSlot->setQuantity(resourceQuantities->get(i));
+		// Server rates (#99): CraftingResourceQuantity scales resource slots
+		// (slot type 0, IngredientSlot::RESOURCESLOT) only, never below 1.
+		int quantity = resourceQuantities->get(i);
+
+		if (ingredientSlotType->get(i) == 0 && quantity > 0)
+			quantity = Math::max(1, (int)ceil(quantity * ServerRates::get("CraftingResourceQuantity")));
+
+		newSlot->setQuantity(quantity);
 		newSlot->setContribution(contribution->get(i));
 
 		addSlot(newSlot);

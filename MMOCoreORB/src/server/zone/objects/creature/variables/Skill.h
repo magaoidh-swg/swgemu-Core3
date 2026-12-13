@@ -3,6 +3,7 @@
 
 #include "engine/engine.h"
 #include "templates/datatables/DataTableRow.h"
+#include "server/zone/managers/ServerRates.h"
 
 namespace server {
 namespace zone {
@@ -311,7 +312,8 @@ public:
 	 * @return the credits required for training the skill at a trainer.
 	 */
 	inline int getMoneyRequired() const {
-		return moneyRequired;
+		// Server rates (#99): TrainingCost scales every trainer fee; 1 is stock.
+		return (int)(moneyRequired * ServerRates::get("TrainingCost"));
 	}
 
 	/**

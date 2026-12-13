@@ -5,6 +5,7 @@
  *      Author: Kyle
  */
 
+#include "server/zone/managers/ServerRates.h"
 #include "server/zone/managers/loot/LootManager.h"
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/objects/creature/ai/AiAgent.h"
@@ -70,6 +71,7 @@ bool LootManagerImplementation::loadConfigData() {
 		delete lua;
 		return false;
 	}
+	ServerRates::runCustomManagerConfig(lua, "loot_manager.lua");
 
 	levelChance = lua->getGlobalFloat("levelChance");
 	baseChance = lua->getGlobalFloat("baseChance");
@@ -302,7 +304,7 @@ int LootManagerImplementation::calculateLootCredits(int level) {
 	int maxcredits = (int) round((.03f * level * level) + (3 * level) + 50);
 	int mincredits = (int) round((((float) maxcredits) * .5f) + (2.0f * level));
 
-	int credits = mincredits + System::random(maxcredits - mincredits);
+	int credits = (mincredits + System::random(maxcredits - mincredits)) * ServerRates::get("LootCredits");
 
 	return credits;
 }
@@ -398,7 +400,9 @@ TangibleObject* LootManagerImplementation::createLootObject(TransactionLog& trx,
 	}
 
 	// Calculate level rank value chance
-	float chance = LootValues::getLevelRankValue(Math::max(level - 50, 0), 0.f, 0.35f) * levelChance;
+	// Server rates (#99): LootFlatChances drops the level term, so each tier is
+	// exactly 1 in (chance + 1) at any creature level.
+	float chance = ServerRates::get("LootFlatChances", 0.f) > 0.f ? 0.f : LootValues::getLevelRankValue(Math::max(level - 50, 0), 0.f, 0.35f) * levelChance;
 	float excMod = baseModifier;
 
 	if (System::random(legendaryChance) <= chance) {
@@ -1059,7 +1063,7 @@ float LootManagerImplementation::getRandomModifier(const LootItemTemplate* itemT
 	}
 
 	if (excMod <= baseModifier) {
-		float chance = LootValues::getLevelRankValue(level, 0.2f, 0.9f) * levelChance;
+		float chance = ServerRates::get("LootFlatChances", 0.f) > 0.f ? 0.f : LootValues::getLevelRankValue(level, 0.2f, 0.9f) * levelChance;
 
 		if (System::random(yellowChance) <= chance) {
 			excMod = yellowModifier;

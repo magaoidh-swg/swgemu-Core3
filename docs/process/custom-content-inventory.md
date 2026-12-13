@@ -18,6 +18,8 @@ edit kept on purpose, with the reason), **moved in #96**.
 | Companion trainer screens | `mobile/conversations/trainer/trainer_conv.lua` (stock) | **flagged**: six empty `companion_*` screens in every trainer conversation. Templates are built before `custom_scripts` loads and cannot be registered twice (`DUPLICATE_CONVO`), so there is no override path. Kept; 50 lines, screens only |
 | Portable trainer droid | `custom_scripts/screenplays/portable_trainer/`, `custom_scripts/mobile/portable_trainer/`, `custom_scripts/object/intangible/pet/trainer_droid_entry.lua` | ok (built there for #96; no stock file edited) |
 | Dungeon master | `custom_scripts/screenplays/dungeon_master/` | ok |
+| Server profile (managers) | `custom_scripts/managers/*.lua` | ok: loaded after the stock manager configs by `ServerRates::runCustomManagerConfig` (FactionManager: Core3's own hook) |
+| Server profile (screenplay) | `custom_scripts/screenplays/server_profile/` | ok: village phase length and theme park credits, by changing stock tables after they load |
 | Fork includes | `custom_scripts/screenplays/screenplays.lua`, `custom_scripts/object/serverobjects.lua`, `custom_scripts/mobile/serverobjects.lua` | ok. The deployed image replaces the screenplays one with its own copy (`pjmagee/unraid`) |
 
 ## C++
@@ -31,6 +33,7 @@ C++ cannot move to `custom_scripts`. Each item says why Lua was not enough.
 | Item stat setters | `objects/tangible/**/Lua*Object.*` and the matching `.idl` | New Lua bindings for item stats |
 | [Agent chat](../systems/agent-chat.md) | `server/chat/AgentChat*`, `ChatManagerImplementation.cpp`, `NameManager.cpp`, `server/web/RESTServer.cpp` | Chat routing and the REST API |
 | Login and console robustness | `SelectCharacterCallback.h` (select logging), `CompanionManager::dismissForLogin` (bounded wait), `LuaSceneObject::getContainerObject` (nil past the end), `ServerCore.cpp` `runLuaFunction` (undefined function check) | Fixes in engine code (#93, openclaw-swg#18) |
+| [Server rates](../systems/server-rates.md) | `server/zone/managers/ServerRates.h` and one line each in the managers and objects listed in the rates doc (loot, missions, crafting, factories, resources, harvesters, respawns, vehicle repair, death decay, battle fatigue, cloning, digestion, `Skill::getMoneyRequired`), plus a `runCustomManagerConfig` call after seven manager configs | The rates have no Lua setting upstream. Every call site defaults to the stock value, so with no `Core3.Rates` keys the server is upstream |
 | Upstream bug fix | `PetManagerImplementation.cpp`: `command == (FOLLOW \|\| FOLLOWOTHER)` became `command == FOLLOW \|\| command == FOLLOWOTHER` | `FOLLOW` is 1 and `FOLLOWOTHER` 6, so `(FOLLOW \|\| FOLLOWOTHER)` is `true`, which compares as 1: stock code cleared a pet's formation offset on `FOLLOW` but never on `FOLLOWOTHER`. Still in upstream `unstable`; could be offered upstream |
 | [Headless client](../tooling/headless-client.md) | `MMOCoreORB/src/client/` | A separate program |
 
