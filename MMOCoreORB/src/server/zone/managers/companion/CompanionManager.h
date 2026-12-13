@@ -63,6 +63,8 @@ public:
 	int petOrderWait = 0;
 	// Ticks until a refused pet call is tried again (the first call is on spawn).
 	int petCallWait = 300;
+	// Ticks the companion has been in combat with nothing left to fight.
+	int idleCombatTicks = 0;
 	Vector<Reference<CompanionAction*> > actions;
 	// Skill boxes the owner has been told this companion can train, so each is
 	// announced once per call.
@@ -153,6 +155,13 @@ private:
 	void tryJoinOwnerGroup(CreatureObject* owner, CreatureObject* companion);
 	int runCommand(CreatureObject* creature, const String& commandName, uint64 targetId, const UnicodeString& args);
 	bool validAttackTarget(CreatureObject* companion, SceneObject* target);
+	// A valid target within the engage range of the owner that has the owner,
+	// the companion or one of the group on its defender list.
+	bool fightingParty(CreatureObject* companion, SceneObject* target, const Vector3& ownerWorld, const SortedVector<uint64>& party);
+	// Drops defenders that are no longer fighting the party; with none left
+	// the companion leaves combat, as a player's /peace would.
+	void dropStaleDefenders(CreatureObject* companion, const Vector3& ownerWorld, const SortedVector<uint64>& party);
+	static float engageRange();
 	bool healthBelow(CreatureObject* creature, int thresholdPercent);
 	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
 	int assist(CreatureObject* companion, const String& stance, const Vector<String>& rotation, float range, float rangeToTarget, uint64 targetId);

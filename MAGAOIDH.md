@@ -25,7 +25,9 @@ of their own account as a companion. The server puts the real character in the w
 with no client connection and drives it:
 
 - follow or stay, join the owner's group, assist (only while the owner is fighting) or
-  passive;
+  passive. It fights only enemies within the engage range of the owner that still have
+  the owner, the companion or a group member on their defender list, and leaves combat
+  by itself (as a player's `/peace`) 3 s after nothing near is fighting the party;
 - a rotation of special attacks, healing, and entertainer performances;
 - trade with its owner only, and its inventory opens for its owner from its radial;
 - a Creature Handler calls its best creature pet, which fights what the companion fights;
@@ -38,7 +40,8 @@ with no client connection and drives it:
 - can be called right after its own logout: a character still link dead in the world
   (logged off outside a safe area) has its logout finished by the call.
 
-Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3).
+Cap per owner: `Core3.CompanionManager.MaxCompanionsPerOwner` (default 3). Engage
+range: `Core3.CompanionManager.EngageRange`, metres from the owner (default 64).
 
 Lua: `getAccountCharacters`, `spawnCompanion`, `dismissCompanion`, `getCompanions`,
 `getCompanionOwner`, `getCompanionState`, `setCompanionMode`, `setCompanionStance`,

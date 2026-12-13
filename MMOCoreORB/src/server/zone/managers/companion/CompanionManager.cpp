@@ -55,6 +55,10 @@ namespace {
 	// TransferItemMiscCommand refuses moves past 16.5 m from the container's root.
 	const float kInventoryDistance = 16.f;
 	const int kPetCallRetryTicks = 300; // 30 s at kTickMs
+	// Enemies farther than this from the owner are not fought (metres).
+	const int kDefaultEngageRange = 64;
+	// In combat with nothing to fight for this long: leave combat.
+	const int kPeaceTicks = 30; // 3 s at kTickMs
 	// The temporary speeder an immersive companion without a vehicle rides.
 	const char* const kLoanerName = "Loaner swoop";
 	const char* const kLoanerDevice = "object/intangible/vehicle/speederbike_swoop_pcd.iff";
@@ -199,6 +203,10 @@ void CompanionManager::dismissForLogin(CreatureObject* companion) {
 
 int CompanionManager::maxCompanionsPerOwner() {
 	return ConfigManager::instance()->getInt("Core3.CompanionManager.MaxCompanionsPerOwner", 3);
+}
+
+float CompanionManager::engageRange() {
+	return (float)ConfigManager::instance()->getInt("Core3.CompanionManager.EngageRange", kDefaultEngageRange);
 }
 
 Reference<CompanionRecord*> CompanionManager::findRecord(uint64 companionOid) {
@@ -1181,6 +1189,60 @@ bool CompanionManager::validAttackTarget(CreatureObject* companion, SceneObject*
 	return tangible->isAttackableBy(companion);
 }
 
+bool CompanionManager::fightingParty(CreatureObject* companion, SceneObject* target, const Vector3& ownerWorld, const SortedVector<uint64>& party) {
+	if (!validAttackTarget(companion, target))
+		return false;
+
+	float reach = engageRange();
+
+	if (target->getWorldPosition().squaredDistanceTo(ownerWorld) > reach * reach)
+		return false;
+
+	auto defenders = target->asTangibleObject()->getDefenderList();
+
+	if (defenders == nullptr)
+		return false;
+
+	for (int i = 0; i < defenders->size(); ++i) {
+		ManagedReference<SceneObject*> defender = defenders->getSafe(i);
+
+		if (defender != nullptr && party.contains(defender->getObjectID()))
+			return true;
+	}
+
+	return false;
+}
+
+void CompanionManager::dropStaleDefenders(CreatureObject* companion, const Vector3& ownerWorld, const SortedVector<uint64>& party) {
+	if (companion == nullptr)
+		return;
+
+	auto defenders = companion->getDefenderList();
+	float reach = engageRange();
+
+	if (defenders != nullptr) {
+		for (int i = defenders->size() - 1; i >= 0; --i) {
+			ManagedReference<SceneObject*> defender = defenders->getSafe(i);
+			bool keep = false;
+
+			if (defender != nullptr && defender->isPlayerCreature()) {
+				// Companions do not fight players, but one attacking the companion
+				// stays a defender while it is alive and near.
+				auto player = defender->asCreatureObject();
+				keep = player != nullptr && !player->isDead() && defender->getWorldPosition().squaredDistanceTo(ownerWorld) <= reach * reach;
+			} else {
+				keep = fightingParty(companion, defender, ownerWorld, party);
+			}
+
+			if (!keep)
+				companion->removeDefender(defender);
+		}
+	}
+
+	if (companion->isInCombat() && (defenders == nullptr || defenders->size() == 0))
+		companion->clearCombatState(false);
+}
+
 bool CompanionManager::healthBelow(CreatureObject* creature, int thresholdPercent) {
 	if (creature == nullptr || thresholdPercent <= 0 || creature->isDead() || creature->isIncapacitated())
 		return false;
@@ -1502,6 +1564,14 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 		}
 	}
 
+	SortedVector<uint64> party;
+	party.setNoDuplicateInsertPlan();
+	party.put(owner->getObjectID());
+	party.put(companion->getObjectID());
+
+	for (int i = 0; i < memberOids.size(); ++i)
+		party.put(memberOids.get(i));
+
 	{
 		Locker companionLock(companion);
 
@@ -1586,15 +1656,19 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 					// Selecting something is not attacking it. The owner's target counts
 					// only while the owner is in combat; otherwise the companion would
 					// charge at whatever the player clicks on to look at.
+					// Defender lists keep enemies that fled, leashed or are far away, so
+					// only one within the engage range that still fights the owner, the
+					// companion or the group is fought.
 					ManagedReference<SceneObject*> ownerTarget = view.inCombat ? zoneServer->getObject(view.targetId) : nullptr;
+					float reach = engageRange();
 
-					if (!validAttackTarget(companion, ownerTarget)) {
+					if (!validAttackTarget(companion, ownerTarget) || ownerTarget->getWorldPosition().squaredDistanceTo(view.world) > reach * reach) {
 						ownerTarget = nullptr;
 
 						for (int i = 0; i < view.defenderIds.size(); ++i) {
 							ManagedReference<SceneObject*> defender = zoneServer->getObject(view.defenderIds.get(i));
 
-							if (validAttackTarget(companion, defender)) {
+							if (fightingParty(companion, defender, view.world, party)) {
 								ownerTarget = defender;
 								break;
 							}
@@ -1607,9 +1681,9 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 						if (ownDefenders != nullptr) {
 							for (int i = 0; i < ownDefenders->size(); ++i) {
-								ManagedReference<SceneObject*> defender = ownDefenders->get(i);
+								ManagedReference<SceneObject*> defender = ownDefenders->getSafe(i);
 
-								if (validAttackTarget(companion, defender)) {
+								if (fightingParty(companion, defender, view.world, party)) {
 									ownerTarget = defender;
 									break;
 								}
@@ -1627,6 +1701,17 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 						if (targetParent != nullptr && targetParent->isCellObject())
 							attackCell = cast<CellObject*>(targetParent.get());
 					}
+				}
+
+				// A player's client sends /peace; a companion has none, so it leaves
+				// combat itself once nothing near is fighting the party.
+				if (attackTargetId == 0 && companion->isInCombat()) {
+					if (++record->idleCombatTicks >= kPeaceTicks) {
+						record->idleCombatTicks = 0;
+						dropStaleDefenders(companion, view.world, party);
+					}
+				} else {
+					record->idleCombatTicks = 0;
 				}
 
 				float ownerDistance = companion->getWorldPosition().distanceTo(view.world);
