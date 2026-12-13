@@ -4,5 +4,8 @@
 -- Companions: a player's other characters, spawned and driven by the server.
 includeFile("companions/companions.lua")
 
+-- Portable trainer droid: a datapad entry that calls a trainer for every profession.
+includeFile("portable_trainer/portable_trainer.lua")
+
 -- Dungeon master: the control module for an operator or agent.
 includeFile("../custom_scripts/screenplays/dungeon_master/dungeon_master.lua")
