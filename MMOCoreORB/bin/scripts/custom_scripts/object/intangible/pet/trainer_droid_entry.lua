@@ -1,4 +1,4 @@
--- The portable trainer droid's datapad entry (screenplays/portable_trainer). The
+-- The portable trainer droid's datapad entry (custom_scripts/screenplays/portable_trainer). The
 -- client draws it with the protocol droid's control icon. The server keeps the
 -- data item type (0x806), so the entry is not a PetControlDevice; its radial is
 -- PortableTrainerMenuComponent, set by the screenplay.

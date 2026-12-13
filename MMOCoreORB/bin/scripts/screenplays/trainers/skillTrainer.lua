@@ -8,73 +8,11 @@ function SkillTrainer:getTrainerType(pPlayer, pNpc, pConvTemplate)
 		return "trainer_jedi"
 	end
 
-	local trainerType = self:getTemplateTrainerType(pConvTemplate)
-
-	-- The portable trainer droid teaches whichever profession this player chose.
-	if (trainerType == self.PORTABLE_TYPE) then
-		local chosen = readStringData(self:portableChoiceKey(pPlayer, pNpc))
-
-		if (chosen ~= nil and chosen ~= "") then
-			return chosen
-		end
-	end
-
-	return trainerType
-end
-
--- The trainer type written in the conversation template.
-function SkillTrainer:getTemplateTrainerType(pConvTemplate)
 	local convoTemplate = LuaConversationTemplate(pConvTemplate)
 	local pScreen = convoTemplate:getScreen("trainerType")
 	local screen = LuaConversationScreen(pScreen)
 
 	return screen:getOptionLink(0)
-end
-
--- Portable trainer droid (screenplays/portable_trainer): every profession
--- trainer but Jedi and Force sensitive.
-SkillTrainer.PORTABLE_TYPE = "trainer_portable"
-SkillTrainer.PORTABLE_TYPES = {
-	"trainer_artisan", "trainer_brawler", "trainer_entertainer", "trainer_marksman", "trainer_medic", "trainer_scout",
-	"trainer_1hsword", "trainer_2hsword", "trainer_architect", "trainer_armorsmith", "trainer_bioengineer",
-	"trainer_bountyhunter", "trainer_carbine", "trainer_chef", "trainer_combatmedic", "trainer_commando",
-	"trainer_creaturehandler", "trainer_dancer", "trainer_doctor", "trainer_droidengineer", "trainer_imagedesigner",
-	"trainer_merchant", "trainer_musician", "trainer_pistol", "trainer_polearm", "trainer_politician",
-	"trainer_ranger", "trainer_rifleman", "trainer_shipwright", "trainer_smuggler", "trainer_squadleader",
-	"trainer_tailor", "trainer_unarmed", "trainer_weaponsmith",
-}
-
-function SkillTrainer:portableChoiceKey(pPlayer, pNpc)
-	-- %.0f: a Lua number prints a 15-digit object id in exponent form.
-	return string.format("%.0f:portableTrainer:%.0f", SceneObject(pPlayer):getObjectID(), SceneObject(pNpc):getObjectID())
-end
-
--- The professions the droid offers this player: those it qualifies for and has
--- not finished, in PORTABLE_TYPES order (the conversation option index).
-function SkillTrainer:getPortableProfessions(pPlayer)
-	local list = { }
-
-	for i = 1, #self.PORTABLE_TYPES, 1 do
-		local trainerType = self.PORTABLE_TYPES[i]
-
-		if (trainerSkills[trainerType] ~= nil and self:hasAllPrereqSkills(pPlayer, trainerType) and not self:hasSurpassedTrainer(pPlayer, trainerType)) then
-			table.insert(list, trainerType)
-		end
-	end
-
-	return list
-end
-
--- The profession's name (skl_n), from its novice box: "crafting_artisan_novice"
--- is "@skl_n:crafting_artisan".
-function SkillTrainer:getProfessionLabel(trainerType)
-	local skills = trainerSkills[trainerType]
-
-	if (skills == nil or skills[1] == nil) then
-		return trainerType
-	end
-
-	return "@skl_n:" .. string.gsub(skills[1], "_novice$", "")
 end
 
 function SkillTrainer:getTeachableSkills(pPlayer, trainerType, qualifiedOnly)

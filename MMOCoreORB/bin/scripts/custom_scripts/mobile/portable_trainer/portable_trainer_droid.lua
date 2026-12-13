@@ -1,4 +1,4 @@
--- The portable trainer droid (screenplays/portable_trainer): a protocol droid a
+-- The portable trainer droid (custom_scripts/screenplays/portable_trainer): a protocol droid a
 -- player calls from the datapad for ten minutes. Anyone may talk to it; it asks
 -- which profession, then trains like that profession's trainer. Not on the
 -- planet map.
@@ -30,7 +30,9 @@ portable_trainer_droid = Creature:new {
 	optionsBitmask = INVULNERABLE + CONVERSABLE,
 	diet = NONE,
 
-	templates = { "object/mobile/3po_protocol_droid_crafted.iff" },
+	-- The NPC protocol droid. The crafted one (3po_protocol_droid_crafted) is a
+	-- DroidObject, which only talks to its owner through a personality chip.
+	templates = { "object/mobile/3po_protocol_droid.iff" },
 	lootGroups = {},
 
 	primaryWeapon = "unarmed",
