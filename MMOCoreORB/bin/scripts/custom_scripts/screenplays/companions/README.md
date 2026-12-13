@@ -5,7 +5,9 @@ spawns that character beside the player and drives it. This file asks for
 the spawn, offers the radials, and tells the controller which attacks and
 heals the character can use.
 
-It is loaded from `custom_scripts/screenplays/screenplays.lua`. Logging in
+It is loaded from `custom_scripts/screenplays/screenplays.lua`, with
+`companion_trainer.lua` (trainer hooks) after it. System overview:
+`docs/systems/companions.md`. Logging in
 builds a datapad entry for every other character on the account when
 `getAccountCharacters` and `spawnCompanion` both exist. Until they do, no
 datapad entry is created and nothing in this file raises.
@@ -173,7 +175,10 @@ window.
 
 `trainerConvHandler` is the conversation for every profession trainer built
 by `createTrainerConversationTemplate`, including `jediTrainerConvoTemplate`.
-There is no separate Jedi trainer handler in this tree. When the player has
+There is no separate Jedi trainer handler in this tree. `companion_trainer.lua`
+wraps its `runScreenHandlers`; the stock file is not edited. The six
+`companion_*` screens are in the stock `trainer_conv.lua` (a template cannot be
+registered twice, so there is no override path). When the player has
 no spawned companion in their group within 5 metres of the trainer (the
 same distance a conversation allows), the intro options are unchanged:
 `@skill_teacher:opt1_1` to `msg2_1`, then `@skill_teacher:opt1_2` to
@@ -201,6 +206,7 @@ From this directory, in WSL:
 ```
 lua companions.test.lua
 luac -p companions.lua
-luac -p ../../screenplays/trainers/trainerConvHandler.lua
-luac -p ../../mobile/conversations/trainer/trainer_conv.lua
+luac -p companion_trainer.lua
+luac -p ../../../screenplays/trainers/trainerConvHandler.lua
+luac -p ../../../mobile/conversations/trainer/trainer_conv.lua
 ```

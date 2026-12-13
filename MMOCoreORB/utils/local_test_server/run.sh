@@ -7,7 +7,7 @@
 #   utils/local_test_server/run.sh --reset    wipe the test world and database first
 #   utils/local_test_server/run.sh --stop     stop the database container
 #
-# Needs: core3 built in MMOCoreORB/bin (see MAGAOIDH.md), Docker in the distro,
+# Needs: core3 built in MMOCoreORB/bin (see docs/building.md), Docker in the distro,
 # and the client's .tre files in $SWG_TEST/tre (not redistributable, not in git).
 # Connect a game client to 127.0.0.1:44453; accounts are created on first login.
 set -euo pipefail

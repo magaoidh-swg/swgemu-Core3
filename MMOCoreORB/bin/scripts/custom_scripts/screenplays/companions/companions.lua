@@ -1,3 +1,15 @@
+-- Companions
+--
+-- Why:  a player plays their other characters at their side, driven by the
+--       server, so one client and one person run a whole group.
+-- What: a datapad entry per other character of the account (Call, Dismiss), the
+--       owner's radial on a called companion, profiles, rotations, heals,
+--       profession actions and voice orders. The behaviour itself is the C++
+--       CompanionManager; this file asks for it.
+-- How:  this screenplay, companion_trainer.lua (trainer hooks) and the
+--       companion_entry datapad template, all in custom_scripts. Docs:
+--       docs/systems/companions.md; details in README.md beside this file.
+--
 -- Companion screenplay. Any other character on the player's account can be
 -- called. The server spawns and drives that character; this file only
 -- offers the radials, asks for the spawn, and hands the controller a

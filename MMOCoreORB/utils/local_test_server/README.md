@@ -6,7 +6,7 @@ databases and logs under `~/swg-test`. Nothing here touches the live galaxy.
 
 ## Set up once
 
-- Build `core3` in this checkout (see `MAGAOIDH.md`, "Building").
+- Build `core3` in this checkout (see `docs/building.md`).
 - Docker in the WSL distro.
 - The client's `.tre` files in `~/swg-test/tre`. They are not redistributable
   and not in git. From Tower: `tar -C /mnt/cache/appdata/swgprecu/tre -cf - .`

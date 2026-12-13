@@ -2,7 +2,8 @@
 -- A deployed image may replace this file; it must then keep these lines.
 
 -- Companions: a player's other characters, spawned and driven by the server.
-includeFile("companions/companions.lua")
+includeFile("../custom_scripts/screenplays/companions/companions.lua")
+includeFile("../custom_scripts/screenplays/companions/companion_trainer.lua")
 
 -- Portable trainer droid: a datapad entry that calls a trainer for every profession.
 includeFile("../custom_scripts/screenplays/portable_trainer/portable_trainer.lua")

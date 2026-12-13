@@ -428,6 +428,11 @@ local function screenStub(screen)
 		setStopConversation = function(_, stop)
 			if bucket ~= nil then bucket.stop = stop end
 		end,
+		removeAllOptions = function()
+			if bucket ~= nil then
+				for i = #bucket, 1, -1 do table.remove(bucket, i) end
+			end
+		end,
 		addOption = function(_, text, link)
 			if bucket ~= nil then table.insert(bucket, { text = text, link = link }) end
 		end,
@@ -441,7 +446,8 @@ conv_handler = {
 		return object
 	end,
 }
-dofile(dir .. "/../trainers/trainerConvHandler.lua")
+dofile(dir .. "/../../../screenplays/trainers/trainerConvHandler.lua")
+dofile(dir .. "/companion_trainer.lua")
 
 local mem = {}
 function writeData(key, value) mem[key] = value end
