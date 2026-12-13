@@ -89,7 +89,10 @@ zone processing threads (`SWGPRECU_ZONE_THREADS`).
   (stock 15% every 6 hours). Start one on demand, for the dungeon master or an
   admin: `runLuaFunction ServerProfile:cityLanding` (random city) or
   `ServerProfile:cityLanding:<n>` with 1 Coronet, 2 Bela Vistal, 3 Theed, 4 Moenia,
-  5 Bestine, 6 Anchorhead.
+  5 Bestine, 6 Anchorhead. It plays only with a player within 150 m of the landing
+  spot, so start it where the player is. Anchorhead and Moenia always get the Rebel
+  landing (Leia), Bestine the Imperial one (Vader); the others follow the planet's
+  controlling faction.
 
 Not changed: FRS intervals, the village badge requirement, PvP mode, debug and
 verbose flags, `Tweaks.StructureObject.DestoryOrphans`, `AuctionManager.Startup.ExpireInvalid`.

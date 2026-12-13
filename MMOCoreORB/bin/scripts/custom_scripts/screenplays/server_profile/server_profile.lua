@@ -26,6 +26,10 @@ ServerProfile = ScreenPlay:new {
 --   runLuaFunction ServerProfile:cityLanding        (a random city)
 --   runLuaFunction ServerProfile:cityLanding:3      (Theed)
 -- The stock function needs a number; console arguments arrive as strings.
+-- A landing plays only if a player is within 150 m of the landing spot (else
+-- the shuttle is removed at once): start it at the city the player is in.
+-- Anchorhead and Moenia always get the Rebel landing (Leia), Bestine always
+-- the Imperial one (Vader); the others follow the planet's controlling faction.
 if (CityControlLanding ~= nil) then
 	function CityControlLanding:chanceToSpawn()
 		if (getRandomNumber(100) <= ServerProfile.CITY_LANDING_CHANCE) then
