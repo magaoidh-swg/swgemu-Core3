@@ -37,7 +37,10 @@ function PortableTrainer.ownsEntry(pPlayer, pItem)
 	return item:getTemplateObjectPath() == PortableTrainer.TEMPLATE and item:isASubChildOf(pPlayer)
 end
 
--- The datapad entry, made once per character.
+-- The datapad entry, made once per character. Its object id is kept in
+-- screenplay data and looked up with getSceneObject, which loads it: with
+-- UnloadContainers, a datapad slot whose object is not in memory reads as nil
+-- at login, so a scan alone missed the entry and made a second one.
 function PortableTrainer:ensureEntry(pPlayer)
 	local pDatapad = SceneObject(pPlayer):getSlottedObject("datapad")
 
@@ -46,14 +49,34 @@ function PortableTrainer:ensureEntry(pPlayer)
 	end
 
 	local pEntry = nil
+	local storedId = tonumber(readScreenPlayData(pPlayer, "PortableTrainer", "entry"))
+
+	if (storedId ~= nil and storedId ~= 0) then
+		local pStored = getSceneObject(storedId)
+
+		if (pStored ~= nil and PortableTrainer.ownsEntry(pPlayer, pStored)) then
+			pEntry = pStored
+		end
+	end
+
+	-- Entries made before the id was stored, and any duplicate: keep one.
 	local datapad = SceneObject(pDatapad)
+	local found = {}
 
 	for i = 0, datapad:getContainerObjectsSize() - 1, 1 do
 		local pItem = datapad:getContainerObject(i)
 
 		if (pItem ~= nil and SceneObject(pItem):getTemplateObjectPath() == self.TEMPLATE) then
+			table.insert(found, pItem)
+		end
+	end
+
+	for _, pItem in ipairs(found) do
+		if (pEntry == nil) then
 			pEntry = pItem
-			break
+		elseif (SceneObject(pItem):getObjectID() ~= SceneObject(pEntry):getObjectID()) then
+			SceneObject(pItem):destroyObjectFromWorld()
+			SceneObject(pItem):destroyObjectFromDatabase()
 		end
 	end
 
@@ -68,6 +91,7 @@ function PortableTrainer:ensureEntry(pPlayer)
 
 	SceneObject(pEntry):setCustomObjectName(self.ENTRY_NAME)
 	SceneObject(pEntry):setObjectMenuComponent("PortableTrainerMenuComponent")
+	writeScreenPlayData(pPlayer, "PortableTrainer", "entry", string.format("%.0f", SceneObject(pEntry):getObjectID()))
 end
 
 function PortableTrainer:getDroid(pPlayer)
