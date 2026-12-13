@@ -153,6 +153,25 @@ messages, talk to a trainer. Use a dedicated test account, never a player's own
 account or characters, and on the live server only with nobody else online.
 Nothing deploys it.
 
+For testing it also has:
+- a `radial` command, which picks a server radial entry on an object (entry 44 calls a
+  companion from its datapad entry);
+- conversation events (`conversationStarted`, `conversationMessage`,
+  `conversationOptions`, `conversationEnded`); choose an option with the
+  `npcconversationselect` command and the option's index;
+- `combatSpam` events, which name the ability used (`cbt_spam:bodyshot_hit`).
+
+Known gaps:
+- It does not acknowledge a teleport within the same zone, so the server ignores its
+  commands after one. Walk instead, or teleport across zones.
+- Choosing a conversation option checks the distance in 3D: stand within 5 m,
+  at the NPC's height.
+
+On the local test server (`utils/local_test_server`), make the test account an admin
+(its README has the SQL) before creating its characters, so GM commands such as
+`/setexperience`, `/createcreature` and `/credits` work and the one-character-an-hour
+limit does not apply. A character made before the change has no GM rights.
+
 ## Building
 
 Core3 builds in the Ubuntu 26.04 WSL distro (`~/magaoidh-swg/swgemu-Core3`).
