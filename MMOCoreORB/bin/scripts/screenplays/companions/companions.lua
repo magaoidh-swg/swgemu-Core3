@@ -1255,13 +1255,18 @@ function Companions.trainingCost(money, persuasion)
 	return math.floor(money)
 end
 
-function Companions.skillLabel(name)
-	if type(name) ~= "string" or name == "" then return "that skill" end
+-- The client's text for "@file:key", or fallback when the server has none.
+function Companions.stringLabel(stf, fallback)
 	if type(getStringId) == "function" then
-		local ok, label = pcall(getStringId, "@skl_n:" .. name)
+		local ok, label = pcall(getStringId, stf)
 		if ok and type(label) == "string" and label ~= "" then return label end
 	end
-	return name
+	return fallback
+end
+
+function Companions.skillLabel(name)
+	if type(name) ~= "string" or name == "" then return "that skill" end
+	return Companions.stringLabel("@skl_n:" .. name, name)
 end
 
 function Companions.trainingFacts(pPlayer, pCompanion, skillName)
@@ -1321,7 +1326,10 @@ function Companions.trainingFacts(pPlayer, pCompanion, skillName)
 	end
 	facts.pointsNeed = points
 	facts.xpNeed = xpCost
-	if xpType ~= "" then facts.xpType = xpType end
+	if xpType ~= "" then
+		facts.xpType = xpType
+		facts.xpLabel = Companions.stringLabel("@exp_n:" .. xpType, xpType)
+	end
 	if skill.getSkillsRequired ~= nil and pCompanion ~= nil and type(CreatureObject) == "function" then
 		local ok, required = pcall(function() return skill:getSkillsRequired() end)
 		if ok and type(required) == "table" then
@@ -1369,7 +1377,11 @@ function Companions.trainRefusal(facts)
 	local xpNeed = tonumber(facts.xpNeed) or 0
 	local xpHave = tonumber(facts.xpHave) or 0
 	if xpNeed > 0 and xpHave < xpNeed then
-		return who .. " has " .. tostring(xpHave) .. " " .. tostring(facts.xpType or "experience") .. " experience and needs " .. tostring(xpNeed) .. "."
+		local kind = facts.xpLabel or facts.xpType
+		if kind == nil or kind == "experience" then
+			return who .. " has " .. tostring(xpHave) .. " experience and needs " .. tostring(xpNeed) .. " to learn " .. skill .. "."
+		end
+		return who .. " has " .. tostring(xpHave) .. " " .. tostring(kind) .. " experience and needs " .. tostring(xpNeed) .. " to learn " .. skill .. "."
 	end
 	if facts.pointsOk == false then
 		local need = tonumber(facts.pointsNeed) or 0
@@ -1412,7 +1424,11 @@ function Companions.nothingToTrain(pCompanion, trainerType)
 	if type(skills) ~= "table" then
 		return name .. " cannot learn a box from this trainer."
 	end
+	-- The nearest box explains it best: one whose prerequisites are already
+	-- known and that only lacks experience, points or credits. A box missing
+	-- prerequisites (often the master box, listed first) is the fallback.
 	local saw = false
+	local fallback = nil
 	for _, skillName in ipairs(skills) do
 		saw = true
 		local known = false
@@ -1423,9 +1439,13 @@ function Companions.nothingToTrain(pCompanion, trainerType)
 		if not known then
 			local facts = Companions.trainingFacts(nil, pCompanion, skillName)
 			local reason = Companions.trainRefusal(facts)
-			if reason ~= nil then return reason end
+			if reason ~= nil then
+				if type(facts.missing) ~= "table" or #facts.missing == 0 then return reason end
+				fallback = fallback or reason
+			end
 		end
 	end
+	if fallback ~= nil then return fallback end
 	if not saw then return name .. " cannot learn a box from this trainer." end
 	return name .. " has learned everything this trainer teaches."
 end

@@ -40,6 +40,7 @@
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/packets/trade/AcceptTransactionMessage.h"
 #include "templates/params/creature/CreatureAttribute.h"
+#include "server/zone/managers/stringid/StringIdManager.h"
 
 namespace {
 	const float kFollowGap = 2.f;
@@ -2705,7 +2706,14 @@ void CompanionManager::notifyExperience(CreatureObject* companion, const String&
 	// sendSystemMessage only queues a packet; the owner is not locked here, as the
 	// companion is.
 	for (int i = 0; i < announce.size(); ++i) {
-		owner->sendSystemMessage(companion->getFirstName() + " has the experience to train " + announce.get(i)
+		// The box as the client names it ("Carbines I: Medium Range Combat").
+		String stf = "@skl_n:" + announce.get(i);
+		String label = StringIdManager::instance()->getStringId(stf.hashCode()).toString();
+
+		if (label.isEmpty())
+			label = announce.get(i);
+
+		owner->sendSystemMessage(companion->getFirstName() + " has the experience to train " + label
 				+ ". Talk to a trainer with " + companion->getFirstName() + " in your group.");
 	}
 }
