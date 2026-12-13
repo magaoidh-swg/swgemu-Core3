@@ -178,6 +178,13 @@ eq(entries[1].id, 44, "call radial id")
 eq(entries[2].label, "Dismiss", "datapad dismiss")
 eq(entries[2].id, 59, "dismiss radial id")
 local datapadLabels = entries[1].label .. "|" .. entries[2].label
+local awayEntries = Companions.datapadEntries(false)
+eq(#awayEntries, 1, "an away companion has one datapad option")
+eq(awayEntries[1].label, "Call", "away: call")
+local outEntries = Companions.datapadEntries(true)
+eq(#outEntries, 1, "a companion that is out has one datapad option")
+eq(outEntries[1].label, "Dismiss", "out: dismiss")
+eq(outEntries[1].id, 59, "dismiss keeps its radial id")
 eq(datapadLabels:find("Set home", 1, true), nil, "set home is gone")
 eq(datapadLabels:find("Follow", 1, true), nil, "follow is not on the datapad")
 
@@ -711,6 +718,36 @@ Companions.applySettings("comp", "refresh")
 truthy(type(passed.actions) == "table", "actions are handed to the controller")
 setCompanionMode, setCompanionStance, dismissCompanion, companionPerform = nil, nil, nil, nil
 openCompanionInventory, companionBuffOwner, getCompanionEquippable, companionEquip, setCompanionActions = nil, nil, nil, nil, nil
+
+-- Character browser (#107)
+getCompanionSheet = function() return {} end
+local outWithSheet = Companions.datapadEntries(true)
+eq(#outWithSheet, 2, "a companion that is out: dismiss and character")
+eq(outWithSheet[2].label, "Character...", "character on the datapad entry")
+eq(outWithSheet[2].id, 68, "character uses server menu slot 68")
+eq(#Companions.datapadEntries(false), 1, "an away companion has no character entry")
+eq(#Companions.datapadEntries(), 3, "without a state, every action can be matched")
+for _, row in ipairs(Companions.playerMenu("entertainer", { dance = "basic", music = "starwars1" }, false, { canBuffOwner = true })) do
+	eq(row.id >= 68 and row.id <= 77, true, "companion radial ids stay in the client's server menu slots: " .. row.label)
+end
+eq(Companions.humanize("@stat_n:ranged_accuracy"), "Ranged accuracy", "humanize a string id")
+eq(Companions.humanize("Cash"), "Cash", "plain text unchanged")
+eq(Companions.sheetRowText({ key = "@skl_n:combat_brawler_novice", value = "" }), "@skl_n:combat_brawler_novice", "a row without a value stays a localizable id")
+eq(Companions.sheetRowText({ key = "@exp_n:combat_general", value = "1200" }), "Combat general: 1200", "a row with a value is spelled out")
+eq(Companions.sheetRowText({ key = "Cash", value = "500" }), "Cash: 500", "plain row")
+local order, boxes = Companions.sheetProfessions({ rows = {
+	{ key = "@skl_n:combat_brawler_novice", group = "@skl_n:combat_brawler" },
+	{ key = "@skl_n:outdoors_scout_novice", group = "@skl_n:outdoors_scout" },
+	{ key = "@skl_n:combat_brawler_unarmed_01", group = "@skl_n:combat_brawler" },
+} })
+eq(#order, 2, "two professions")
+eq(order[1], "@skl_n:combat_brawler", "professions in first-seen order")
+eq(#boxes["@skl_n:combat_brawler"], 2, "boxes grouped under their profession")
+eq(Companions.characterParent("main"), nil, "main has no parent")
+eq(Companions.characterParent("section:skillmods"), "main", "a section goes back to main")
+eq(Companions.characterParent("profession:@skl_n:combat_brawler"), "section:professions", "a profession goes back to the list")
+eq(Companions.sheetSection({ { id = "a" }, { id = "b" } }, "b").id, "b", "find a section")
+getCompanionSheet = nil
 
 if failed > 0 then
 	io.stderr:write(failed .. " failed\n")

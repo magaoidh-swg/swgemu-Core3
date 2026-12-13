@@ -203,6 +203,8 @@ namespace server {
 		static int getCompanionState(lua_State* L);
 		static int reviveCompanion(lua_State* L);
 		static int openCompanionInventory(lua_State* L);
+		static int getCompanionSheet(lua_State* L);
+		static int openCompanionDatapad(lua_State* L);
 		static int setCompanionActions(lua_State* L);
 		static int companionBuffOwner(lua_State* L);
 		static int getCompanionEquippable(lua_State* L);

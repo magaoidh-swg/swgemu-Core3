@@ -30,7 +30,7 @@ C++ cannot move to `custom_scripts`. Each item says why Lua was not enough.
 
 | System | Files | Why C++ |
 |---|---|---|
-| [Companions](../systems/companions.md) | `managers/companion/*`, guards in `PlayerObjectImplementation.cpp`, `PlayerObject.idl`, `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`, `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, `GroundZoneComponent.cpp`, `SpaceZoneComponent.cpp`, `ServerCore.cpp`, `ContainerComponent.cpp`, `RadialManagerImplementation.cpp`, `DuelCommand.h`, `CombatManager.cpp`, `SquadLeaderCommand.h`, `PlayerObjectMenuComponent.cpp`, `ComponentManager.cpp`, `CompanionEntryAttributeListComponent.h` | Driving a character with no client (movement, combat, trades, logout) needs engine access; the guards are hooks at the points the engine assumes a client |
+| [Companions](../systems/companions.md) | `managers/companion/*`, `CompanionSheet.cpp` and `RequestBiographyCommand.h` (examining your own companion, #106), guards in `PlayerObjectImplementation.cpp`, `PlayerObject.idl`, `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`, `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, `GroundZoneComponent.cpp`, `SpaceZoneComponent.cpp`, `ServerCore.cpp`, `ContainerComponent.cpp`, `RadialManagerImplementation.cpp`, `DuelCommand.h`, `CombatManager.cpp`, `SquadLeaderCommand.h`, `PlayerObjectMenuComponent.cpp`, `ComponentManager.cpp`, `CompanionEntryAttributeListComponent.h` | Driving a character with no client (movement, combat, trades, logout) needs engine access; the guards are hooks at the points the engine assumes a client |
 | [Dungeon master](../systems/dungeon-master.md) | `DungeonMasterBindings.cpp`, `DirectorManager.cpp`/`.h`, `WeatherManager.idl`, `WeatherManagerImplementation.cpp` | New Lua bindings (group join, fixed weather, checked wrappers, client datatable reads, agent events) |
 | Item stat setters | `objects/tangible/**/Lua*Object.*` and the matching `.idl` | New Lua bindings for item stats |
 | [Agent chat](../systems/agent-chat.md) | `server/chat/AgentChat*`, `ChatManagerImplementation.cpp`, `NameManager.cpp`, `server/web/RESTServer.cpp`, `CreateTicketMessageCallback.h` (help tickets to the agent) | Chat routing and the REST API; `AgentChat::postEvent` for server events |
@@ -71,6 +71,7 @@ Changes that do reach every player:
 | `ServerCore.cpp` `runLuaFunction` | An undefined function is reported instead of panicking |
 | `SelectCharacterCallback.h` | One console line per character select |
 | `CreateTicketMessageCallback.h` | A help ticket is also posted to the agent inbox (nothing happens when agent chat is off or the agent is not polling), and Mantis is skipped when no `MantisHost` is set: stock code dereferences a null Mantis database and crashes |
+| `RequestBiographyCommand.h` | Examining a player character also asks the companion manager whether the examiner owns it; one map lookup, then nothing for anyone but the owner |
 
 ## Where customisations go
 

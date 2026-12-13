@@ -478,6 +478,8 @@ void DirectorManager::initializeLuaEngine(Lua* luaEngine) {
 	luaEngine->registerFunction("getCompanionState", getCompanionState);
 	luaEngine->registerFunction("reviveCompanion", reviveCompanion);
 	luaEngine->registerFunction("openCompanionInventory", openCompanionInventory);
+	luaEngine->registerFunction("getCompanionSheet", getCompanionSheet);
+	luaEngine->registerFunction("openCompanionDatapad", openCompanionDatapad);
 	luaEngine->registerFunction("setCompanionActions", setCompanionActions);
 	luaEngine->registerFunction("companionBuffOwner", companionBuffOwner);
 	luaEngine->registerFunction("getCompanionEquippable", getCompanionEquippable);

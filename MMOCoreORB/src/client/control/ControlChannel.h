@@ -9,6 +9,9 @@
  *   {"cmd":"tell","to":"Name","text":"hi"}
  *   {"cmd":"groupChat","text":"hi group"}
  *   {"cmd":"ticket","text":"help"}          file a help ticket
+ *   {"cmd":"suiReply","pageId":12,"event":0,"args":["0"]}   answer a SUI page (event 0 OK, 1 Cancel); pages arrive as "suiPage" events
+ *   {"cmd":"menu","item":"Name"} | {"cmd":"menu","target":"123"}   ask for a radial menu; it arrives as a "menu" event
+ *   Also emitted: "attributes" (an AttributeListMessage), "containerOpened" (a container window the server opened)
  *   {"cmd":"target","target":"leader"}       set our look-at target
  *   {"cmd":"state"} | {"cmd":"setLeader","name":"Name"} | {"cmd":"ping"} | {"cmd":"logout"}
  *   {"cmd":"leaveGroup"}                     /leavegroup, reported as groupLeft "left"

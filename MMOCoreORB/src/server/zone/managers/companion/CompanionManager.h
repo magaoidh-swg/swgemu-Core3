@@ -128,6 +128,9 @@ public:
 	// The owner of a called companion, or 0 when the character is not one.
 	uint64 getOwnerOid(uint64 companionOid);
 
+	// The owner examined their companion: send its character sheet (#106).
+	void sendCompanionSheet(CreatureObject* viewer, CreatureObject* target);
+
 	// The owner said something aloud. A pet's voice word (follow, stay, attack,
 	// guard, ...) is an order to the owner's companions within speaking range.
 	void handleOwnerSpeech(CreatureObject* owner, const String& text);
@@ -219,6 +222,8 @@ public:
 	static int luaCompanionBuffOwner(lua_State* L);
 	static int luaGetCompanionEquippable(lua_State* L);
 	static int luaCompanionEquip(lua_State* L);
+	static int luaGetCompanionSheet(lua_State* L);
+	static int luaOpenCompanionDatapad(lua_State* L);
 };
 
 #endif /* COMPANIONMANAGER_H_ */
