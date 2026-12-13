@@ -86,6 +86,23 @@ and move items in and out of a called companion's inventory.
 `CompanionPlayerMenu`, when one is defined, to add entries to a player character's
 radial and to handle radial ids 68 to 77. Stock entries are unchanged.
 
+### Portable trainer droid
+
+`MMOCoreORB/bin/scripts/screenplays/portable_trainer/`. Every character gets a
+"Trainer Droid" datapad entry at login (`object/intangible/pet/trainer_droid_entry.iff`,
+the protocol droid's control icon). Call (radial 44) puts a protocol droid
+(`mobile/trainer/portable_trainer_droid.lua`) beside the player for 10 minutes;
+Store (59) sends it away sooner, and a second Call replaces the first droid. Droids
+are not saved.
+
+Anyone can talk to a droid. Its conversation (`portableTrainerConvoTemplate`) asks
+which profession first, listing those the player qualifies for and has not finished,
+then runs the stock trainer flow for it, "Train <companion>" included. Jedi and
+Force sensitive are not offered. The stock trainer code learned this in
+`SkillTrainer` (`PORTABLE_TYPES`, `getPortableProfessions`; the choice is shared
+memory per player and droid) and `trainerConvHandler` (screens `choose_profession`
+and `pick_profession`).
+
 ### Dungeon master
 
 **Dungeon master screenplay**
