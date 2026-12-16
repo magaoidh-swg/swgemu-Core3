@@ -9,6 +9,7 @@
  *   {"cmd":"tell","to":"Name","text":"hi"}
  *   {"cmd":"groupChat","text":"hi group"}
  *   {"cmd":"ticket","text":"help"}          file a help ticket
+ *   {"cmd":"mail","to":"Name","subject":"s","text":"body"}   send a mail (body up to 4000 characters)
  *   {"cmd":"suiReply","pageId":12,"event":0,"args":["0"]}   answer a SUI page (event 0 OK, 1 Cancel); pages arrive as "suiPage" events
  *   {"cmd":"menu","item":"Name"} | {"cmd":"menu","target":"123"}   ask for a radial menu; it arrives as a "menu" event
  *   Also emitted: "attributes" (an AttributeListMessage), "containerOpened" (a container window the server opened)
@@ -60,8 +61,9 @@ private:
 	struct Outgoing {
 		String cmd;			// command, say, tell, groupChat, target, leaveGroup
 		String via;			// equip, unequip, attack, peace, assist when cmd is command
-		String name;		// command name, or tell recipient
+		String name;		// command name, or tell or mail recipient
 		UnicodeString text;	// command arguments or chat text
+	UnicodeString subject;	// mail subject
 		String target;		// target spec, resolved when sent
 		String requestId;
 		int chatType;

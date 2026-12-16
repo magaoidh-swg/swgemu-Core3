@@ -16,7 +16,7 @@
 
 namespace {
 	const int MAX_TEXT = 255;	// ChatManager IM_MAXSIZE
-	const int MAX_LINE = 4096;
+	const int MAX_LINE = 16384;	// room for a mail body of 4000 characters
 }
 
 ControlChannel::ControlChannel() : Logger("ControlChannel") {
@@ -663,6 +663,16 @@ void ControlChannel::handleLine(ClientCore& core, const std::string& line) {
 		}
 
 		out.text = fromUtf8(text);
+	} else if (cmd == "mail") {
+		out.name = jsonString(json, "to").trim();
+		out.subject = fromUtf8(json.value("subject", std::string()));
+
+		if (out.name.isEmpty() || text.empty()) {
+			reply(core, requestId, cmd, false, "mail needs to and text");
+			return;
+		}
+
+		out.text = fromUtf8(text);
 	} else if (cmd == "ticket") {
 		if (text.empty()) {
 			reply(core, requestId, cmd, false, "ticket needs text");
@@ -799,6 +809,11 @@ void ControlChannel::sendNext(ClientCore& core) {
 		ev["to"] = out.name.toCharArray();
 		ev["text"] = out.text.toString().toCharArray();
 		ev["sequence"] = sequence;
+	} else if (out.cmd == "mail") {
+		sent = zone->sendMail(out.name, out.subject, out.text);
+		ev["to"] = out.name.toCharArray();
+		ev["subject"] = out.subject.toString().toCharArray();
+		ev["chars"] = out.text.length();
 	} else if (out.cmd == "ticket") {
 		sent = zone->sendTicket(out.text);
 		ev["text"] = out.text.toString().toCharArray();

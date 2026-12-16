@@ -38,7 +38,9 @@ For testing it also has:
   a list box's selected row). `qa.py` steps `sui <row text>`, `suiok`, `suicancel`;
 - `attributes` events (an examine window's attribute list) and `containerOpened`
   events (a container window the server opened);
-- a `ticket` command that files a help ticket.
+- a `ticket` command that files a help ticket;
+- a `mail` command (`{"cmd":"mail","to":"Name","subject":"...","text":"..."}`) that sends
+  a mail, body up to 4000 characters.
 
 Known gaps:
 - It does not acknowledge a teleport within the same zone, so the server ignores its
