@@ -1,6 +1,6 @@
 ---
 name: swg-core3-lua
-description: Core3 (SWGEmu) Lua and engine pitfalls for the magaoidh-swg project - per-thread Lua states, custom_scripts load order and wrappers, C++ exceptions that escape pcall, unloaded container slots, object ids in Lua, conversation templates, droid vs NPC templates, and login-path hazards. Use when writing or debugging screenplays, Lua bindings, conversation handlers, or anything that runs at login.
+description: What this magaoidh-swg Core3 fork adds to the shared core3-lua skill - custom_scripts placement and the deployed screenplays.lua, the wrapper guard and conversation-template wrap used here, fork bindings and fixes (dmObjectKinds, isServerControlled, getContainerObject, runLuaFunction not defined, File::exists), companion radial ids, datapad entries, and the Lua API reference. Use when writing or debugging screenplays, Lua bindings, conversation handlers, or anything that runs at login in this repository, after core3-lua.
 ---
 
 # swg-core3-lua

@@ -17,6 +17,7 @@ docs) before changing anything.
 | `magaoidh-swg/openclaw-swg` (public) | The game-master agent: OpenClaw plugins `swg-dm`, `swg-chat` | Released as tarballs (`scripts/release.sh`), installed on the gateway |
 | `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings), OpenClaw config | Gets automated backup commits from Tower: pull before editing |
 | `magaoidh-swg/swgemu-engine3` | engine3 fork (one build fix) | Submodule `MMOCoreORB/utils/engine3` |
+| `magaoidh-swg/swg-server-skills` (public, MIT) | Engine skills for any Core3 server: plugin `core3` (`core3-lua`, `core3-tuning`, `core3-server`) | Enabled here by `.claude/settings.json`; a fact true of any Core3 server goes there, with file and line |
 
 Remotes: `origin` is magaoidh-swg; `upstream` is the original, fetch only. Nothing is
 proposed upstream. Always pass `-R magaoidh-swg/<repo>` to `gh`: in a fork it can
@@ -56,6 +57,8 @@ default to the upstream repository.
 5. **Build and test** (skill `swg-build-test`): `ninja core3` in WSL, `luac5.3 -p` on
    changed Lua, `lua5.3 companions.test.lua` when companions change, and the change
    tried in game on the local test server with the headless client.
+   After changing a skill (`.agents/skills/`), run `sh .agents/check-skills.sh`: the
+   `.claude/skills/` pointers, front matter and the table in `AGENTS.md` must agree.
 6. **Pull request** to `magaoidh` with `Fixes #<n>` and a Testing section that says
    what was run and what was not. Stacked PRs: merge bottom-up, retarget each to
    `magaoidh` before its base branch is deleted (deleting a base branch closes the PRs
@@ -73,6 +76,6 @@ the local test server; PR merged; deployed; issue Done.
 ## Other skills here
 
 - `swg-build-test`: building in WSL, the local test server and the headless client.
-- `swg-core3-lua`: Core3 Lua pitfalls that cost hours when missed.
+- `swg-core3-lua`: what this fork adds to the shared `core3-lua` (Lua and engine pitfalls).
 - `swg-deploy`: getting a merged change onto the live server and the agent.
-- `swg-tuning`: where every gameplay rate and feature switch lives, and how to change one.
+- `swg-tuning`: the fork's rates and overrides, on top of the shared `core3-tuning`.

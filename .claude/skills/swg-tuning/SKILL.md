@@ -1,6 +1,6 @@
 ---
 name: swg-tuning
-description: Where every gameplay rate and feature switch lives in Core3 for the magaoidh-swg server, and how to change one - XP, loot odds and credits, crafting and resources, missions and factions, spawns and respawns, upkeep (decay, battle fatigue, cloning, food), the Jedi village and FRS, and the Core3 feature toggles. Use before changing how the game plays, or when asked what can be tuned.
+description: Where this magaoidh-swg Core3 fork tunes the game, on top of the shared core3-tuning skill - Core3.Rates (ServerRates) for loot credits, missions, crafting, resources, respawns, upkeep and training, LootFlatChances, manager overrides through runCustomManagerConfig, the game master agent overrides, the Jedi village phase, and which stock knobs have no effect. Use before changing how the game plays on this server, or when asked what can be tuned, after core3-tuning.
 ---
 
 # swg-tuning

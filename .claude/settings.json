@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "swg-server-skills": {
+      "source": { "source": "github", "repo": "magaoidh-swg/swg-server-skills" }
+    }
+  },
+  "enabledPlugins": {
+    "core3@swg-server-skills": true
+  }
+}

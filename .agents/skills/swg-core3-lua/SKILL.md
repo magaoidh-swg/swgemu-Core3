@@ -1,112 +1,72 @@
 ---
 name: swg-core3-lua
-description: Core3 (SWGEmu) Lua and engine pitfalls for the magaoidh-swg project - per-thread Lua states, custom_scripts load order and wrappers, C++ exceptions that escape pcall, unloaded container slots, object ids in Lua, conversation templates, droid vs NPC templates, and login-path hazards. Use when writing or debugging screenplays, Lua bindings, conversation handlers, or anything that runs at login.
+description: What this magaoidh-swg Core3 fork adds to the shared core3-lua skill - custom_scripts placement and the deployed screenplays.lua, the wrapper guard and conversation-template wrap used here, fork bindings and fixes (dmObjectKinds, isServerControlled, getContainerObject, runLuaFunction not defined, File::exists), companion radial ids, datapad entries, and the Lua API reference. Use when writing or debugging screenplays, Lua bindings, conversation handlers, or anything that runs at login in this repository, after core3-lua.
 ---
 
-# Core3 Lua and engine pitfalls
+# Core3 Lua and engine pitfalls (this fork)
 
-Each of these cost real debugging time here. Check the list before writing Lua.
+The engine pitfalls true of any Core3 server are in the shared skill **`core3-lua`** (plugin
+`core3` of [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills),
+enabled for this repository in `.claude/settings.json`; other harnesses:
+`npx skills add magaoidh-swg/swg-server-skills`). Read it first: load order, one Lua state per
+worker thread, wrapping stock functions, `DUPLICATE_CONVO`, exceptions through `pcall`, unloaded
+container slots, the shared object wrappers, object ids, radial labels, client windows, droid
+templates, link-dead sessions. The console (`runLuaFunction`, `reloadscreenplays`) is in the
+shared skill **`core3-server`**.
+
+What follows is what differs in this fork, or what only this project needs.
 
 ## Loading
 
-- **Order.** Stock scripts load first; `custom_scripts` loads last through the final
-  `includeFile` in `screenplays/screenplays.lua`, `object/serverobjects.lua`,
-  `mobile/serverobjects.lua` (after the stock conversations) and
-  `loot/serverobjects.lua`. `includeFile` paths are relative to that category folder,
-  so a custom file names itself `../custom_scripts/<category>/...`.
-- **One Lua state per worker thread**, and `reloadscreenplays` re-runs every file.
-  Keep state in screenplay data (`readScreenPlayData`/`writeScreenPlayData`, saved
-  with the player) or shared memory (`readData`/`writeData`, `readStringData`/...,
-  lost on restart). Never in a Lua table.
-- **Wrapping stock behaviour.** Save the stock function, replace it, call through,
-  and guard so the wrap happens once per state:
+- Fork content goes in `MMOCoreORB/bin/scripts/custom_scripts/` (skill `swg-workflow`). A new
+  screenplay is an `includeFile` line in `custom_scripts/screenplays/screenplays.lua`, and the
+  deployed copy of that file must get the same line (skill `swg-deploy`).
+- **Wrapper guard.** Mark the wrap on the table so each Lua state wraps once, as the trainer
+  conversation does here:
   ```lua
   if (trainerConvHandler == nil or trainerConvHandler._myWrapped) then return end
   local stock = trainerConvHandler.runScreenHandlers
   function trainerConvHandler:runScreenHandlers(...) ... return stock(self, ...) end
   trainerConvHandler._myWrapped = true
   ```
-  Several systems may wrap the same function; each must call through.
-- **Conversation templates cannot be registered twice** (`addConversationTemplate` sets
-  `DUPLICATE_CONVO`). To add screens to a template you create, wrap
-  `addConversationTemplate` for that one call. Stock templates cannot be changed from
-  `custom_scripts`.
-- `registerScreenPlay("Name", true)` calls `Name:start()` at load.
-- **Manager configs are not screenplays.** `scripts/managers/*.lua` are run once by
-  their C++ manager in a private Lua state and read as globals. Override them from
-  `custom_scripts/managers/<same path>` (skill `swg-tuning`), not from a screenplay.
-- **Screenplay tables can be retuned after they load**, e.g.
-  `VillageJediManagerTownship.VILLAGE_PHASE_DURATION = ...` in a custom screenplay.
-  Values already used at load (a scheduled server event) keep the old value until
-  rescheduled.
+- **Adding screens to a conversation template you create:** wrap `addConversationTemplate` for
+  that one call, so the template is complete when it is registered (it cannot be registered
+  twice). Stock templates cannot be changed from `custom_scripts`.
+- **Manager configs** are overridden from `custom_scripts/managers/<same path>`, loaded by the
+  fork's `ServerRates::runCustomManagerConfig` (skill `swg-tuning`), not from a screenplay.
 
-## C++ from Lua
+## C++ from Lua (fork bindings and fixes)
 
-- **A C++ exception passes straight through `pcall`.** In a login hook
-  (`PlayerTriggers.playerLoggedIn`, run from `notifyOnline`) it aborts
-  `connectPlayer` and leaves the character half logged in, holding a client: the
-  player sees "connecting" forever. Validate before calling bindings that can throw.
-- **Unloaded container slots.** With `UnloadContainers`, an offline character's
-  datapad or inventory contents are unloaded; at login a slot can read as nil from
-  `getContainerObject(i)` although `getContainerObjectsSize()` counts it. Do not find
-  an object by scanning a container: store its object id in screenplay data and look
-  it up with `getSceneObject(oid)`, which loads it.
-- **`SceneObject(p)`, `CreatureObject(p)` and the other wrappers return one shared
-  object per type** (`managers/object/object_manager.lua`): the next call repoints
-  every earlier result. Keep a wrapper only until the next call of the same kind, or
-  build your own with `LuaSceneObject(p)`. A wrapper of the wrong type
-  (`CreatureObject(inventory)`) is an assertion that aborts the server, not a Lua
-  error; check the type first (`dmObjectKinds(p)` in the fork).
-- **engine3 `File::exists()` is false until the file is opened** (it tests the file
-  descriptor). Probe a path with `fopen`, or open it through a `FileReader` first,
-  as stock code does. This kept every `custom_scripts/managers` override from loading
-  until it was fixed.
-- **Object ids are 15-digit numbers.** Format with `string.format("%.0f", oid)`;
-  plain concatenation prints exponent form and breaks keys.
-- **Console debugging:** `runLuaFunction Module:fn:arg1:arg2` (string args, the
-  module table is `self`). It prints `not defined` for a missing function. Right
-  after startup, `reloadscreenplays` can take a minute while screenplays are still
-  starting; "not defined" then means "not loaded yet".
-- **C++ reads of config.** `ConfigManager` flattens nested tables:
-  `Core3.Rates = { X = 1 }` is read as `"Core3.Rates.X"`. Many getters cache the
-  value on first read.
+- **Check an object's type before wrapping it:** `dmObjectKinds(p)` (fork binding,
+  `GameMasterBindings.cpp`) says what a pointer is. A wrapper of the wrong type
+  (`CreatureObject(inventory)`) is an assertion that stops the server.
+- **engine3 `File::exists()`** (false until the file is opened) kept every
+  `custom_scripts/managers` override from loading until the fork fixed the probe; probe a path
+  by opening it.
+- **`LuaSceneObject::getContainerObject`** with an index past the end returns nil in this fork
+  instead of throwing (`docs/process/custom-content-inventory.md`).
+- **`runLuaFunction`** on a missing function prints `not defined` in this fork instead of
+  panicking (`ServerCore.cpp`). Right after startup it can mean "not loaded yet".
+- **`PlayerObject::isServerControlled()`** marks a server-driven companion. Gate every C++ hook
+  for companions on it, so the hook is a no-op for real players.
 
-## Client windows
+## Client windows and radials here
 
-- **Radial labels from the server only for ids 68 to 77** (`SERVER_MENU1` to
-  `SERVER_MENU10`). Other ids are stock entries the client labels itself (78 is
-  "Manage harvester"). One object's radial has at most ten server-labelled entries.
-- **The character windows cannot show another character.** Skills, character sheet,
-  abilities, datapad and quest journal read the player's own objects only. Use the
-  examine window (an `AttributeListMessage` for the object, keys `category.key`, a
-  leading `"` for literal text, `@file:id` localized) or SUI pages.
-- **Never send another character's waypoints**: the client files them into the
-  player's own datapad.
+- The companion player radial uses `SERVER_MENU1` to `SERVER_MENU10` (68 to 77) on a player
+  character; the companion item radial uses 75 to 77 (`SERVER_MENU8` to `10`) on items. Ids
+  past 77 are stock entries the client labels itself (78 is "Manage harvester").
+- To show a companion's skills or gear, use the examine window (`AttributeListMessage`, keys
+  `category.key`, a leading `"` for literal text, `@file:id` localized) or SUI pages.
 
-## Templates and objects
+## Templates
 
-- **Crafted droid templates spawn a `DroidObject`**, which talks only to its owner
-  through a personality chip. A conversable NPC droid uses the NPC template
-  (`object/mobile/3po_protocol_droid.iff`), not `*_crafted.iff`.
-- A datapad entry that is not a pet control device: server template with
-  `gameObjectType = 2054` (data item) derived from a pet control shared template, and
-  a Lua menu component (`SceneObject:setObjectMenuComponent("MyMenuComponent")`,
-  set again at every login).
-- Radial ids: SERVER_MENU1 to 10 are 68 to 77 (`managers/radial/RadialOptions.h`). The
-  companion player radial uses them on a player character; the companion item radial
-  uses 75 to 77 (SERVER_MENU8 to 10) on items.
-
-## Players and sessions
-
-- Logging off outside a safe area keeps the character in the world, link dead, for
-  `Core3.PlayerObject.LinkDeadDelay` (3 minutes), **and its dead session stays
-  attached as its client**: `PlayerDisconnectEvent` marks it link dead before
-  `disconnect()` can clear it. `getClient() != nullptr` does not mean someone plays it.
-- Server-driven companions: `PlayerObject::isServerControlled()`. Gate every C++ hook
-  on it, so the hook is a no-op for real players.
+- A datapad entry that is not a pet control device: a server template with
+  `gameObjectType = 2054` derived from a pet control shared template, and a Lua menu component
+  set again at every login (the portable trainer droid does this).
 
 ## Where to look things up
 
-- Every function Lua can call: the Lua API reference (`docs/tooling/lua-api-reference.md`,
-  generated to `bin/doc/lua-api/`).
+- Every function Lua can call, fork bindings included: the Lua API reference
+  (`docs/tooling/lua-api-reference.md`, generated to `bin/doc/lua-api/`).
 - What the fork changed and why: `docs/process/custom-content-inventory.md`.
+- Building, the test server and the headless client: skill `swg-build-test`.
