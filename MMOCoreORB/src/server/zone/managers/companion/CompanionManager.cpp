@@ -1262,6 +1262,33 @@ void CompanionManager::dropStaleDefenders(CreatureObject* companion, const Vecto
 		companion->clearCombatState(false);
 }
 
+void CompanionManager::dropDeadDefenders(CreatureObject* player) {
+	if (player == nullptr)
+		return;
+
+	// CreatureManager::notifyDestruction removes a dead NPC from its killer's
+	// defender list only, and empties the NPC's own list before
+	// dropFromDefenderLists could walk it. Everyone else who fought it keeps
+	// the corpse as a defender and stays in combat. When the list empties,
+	// removeDefender leaves combat.
+	auto defenders = player->getDefenderList();
+
+	if (defenders == nullptr)
+		return;
+
+	for (int i = defenders->size() - 1; i >= 0; --i) {
+		ManagedReference<SceneObject*> defender = defenders->getSafe(i);
+
+		if (defender == nullptr || !defender->isCreatureObject() || defender->isPlayerCreature())
+			continue;
+
+		auto creature = defender->asCreatureObject();
+
+		if (creature != nullptr && creature->isDead())
+			player->removeDefender(defender);
+	}
+}
+
 bool CompanionManager::healthBelow(CreatureObject* creature, int thresholdPercent) {
 	if (creature == nullptr || thresholdPercent <= 0 || creature->isDead() || creature->isIncapacitated())
 		return false;
@@ -1541,6 +1568,10 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 	{
 		Locker ownerLock(owner);
+
+		// A corpse the companion killed would keep the owner in combat.
+		dropDeadDefenders(owner);
+
 		view.local = owner->getPosition();
 		view.world = owner->getWorldPosition();
 		view.heading = owner->getDirection()->getRadians();
@@ -1601,6 +1632,32 @@ void CompanionManager::runControl(CompanionControlTask* task) {
 
 	for (int i = 0; i < memberOids.size(); ++i)
 		party.put(memberOids.get(i));
+
+	// The group's other players keep a corpse the companion killed too. Once a
+	// second is enough; companions sweep their own lists.
+	if (memberOids.size() > 0 && ++record->groupSweepTicks >= 10) {
+		record->groupSweepTicks = 0;
+		auto zoneServer = companion->getZoneServer();
+
+		for (int i = 0; zoneServer != nullptr && i < memberOids.size(); ++i) {
+			uint64 memberId = memberOids.get(i);
+
+			if (memberId == owner->getObjectID() || memberId == companion->getObjectID())
+				continue;
+
+			ManagedReference<SceneObject*> memberObject = zoneServer->getObject(memberId);
+			CreatureObject* member = memberObject != nullptr ? memberObject->asCreatureObject() : nullptr;
+
+			if (member == nullptr || !member->isPlayerCreature())
+				continue;
+
+			Locker memberLock(member);
+			auto memberGhost = member->getPlayerObject();
+
+			if (memberGhost != nullptr && !memberGhost->isServerControlled() && member->isInCombat())
+				dropDeadDefenders(member);
+		}
+	}
 
 	{
 		Locker companionLock(companion);

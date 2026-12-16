@@ -69,6 +69,8 @@ public:
 	int petCallWait = 300;
 	// Ticks the companion has been in combat with nothing left to fight.
 	int idleCombatTicks = 0;
+	// Ticks until the group's other players are next swept for corpses.
+	int groupSweepTicks = 0;
 	// Has been in the owner's group since the call; leaving it dismisses.
 	bool inOwnerGroup = false;
 	Vector<Reference<CompanionAction*> > actions;
@@ -182,6 +184,10 @@ private:
 	// Drops defenders that are no longer fighting the party; with none left
 	// the companion leaves combat, as a player's /peace would.
 	void dropStaleDefenders(CreatureObject* companion, const Vector3& ownerWorld, const SortedVector<uint64>& party);
+	// Drops dead NPCs from a player's defender list (the player locked). Core3
+	// takes a corpse off its killer's list only, so the owner and the group's
+	// players stayed in combat after a companion's killing blow (#109).
+	void dropDeadDefenders(CreatureObject* player);
 	static float engageRange();
 	bool healthBelow(CreatureObject* creature, int thresholdPercent);
 	bool tryHeal(CreatureObject* companion, CreatureObject* patient, const Vector<String>& heals);
