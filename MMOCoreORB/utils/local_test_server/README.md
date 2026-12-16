@@ -30,6 +30,16 @@ MMOCoreORB/utils/local_test_server/run.sh --stop     # stop the database contain
 - **Secrets:** the database password and the account salt are random, made once in
   `~/swg-test/.db-password` and `.db-secret`, and never in git.
 
+## Scenarios
+
+`scenarios/` holds headless-client step files for in-game regressions, run with
+`python3 qa.py session <character> < scenarios/<file>.txt`. Each file says at the
+top what it needs and what pass and fail look like.
+
+| File | Checks |
+|---|---|
+| `companion-combat-exit.txt` | The owner and the companion leave combat after the last kill, also when the companion lands the killing blow (#87, #109) |
+
 ## Accounts and characters
 
 Point a game client's `login.cfg` at `127.0.0.1` port `44453`. Accounts are

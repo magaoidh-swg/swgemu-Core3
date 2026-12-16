@@ -1,0 +1,36 @@
+# Regression for #87 and #109: everyone leaves combat after the last kill.
+#   python3 qa.py session Lisset < scenarios/companion-combat-exit.txt > run.log 2>&1
+# Needs: Lisset (admin) on the QA account, Varek on the same account with a
+# ranged weapon. Lisset calls Varek, and they kill three womp rats one at a time,
+# so the companion lands some of the killing blows.
+# Pass: no "you_cannot_log_out_while_in_combat" in run.log; the logout at the end
+# counts down. Fail (#109): the owner kept a corpse on its defender list and
+# stayed in combat, so the logout is refused.
+wait 6
+{"cmd":"command","name":"gmrevive","args":"","id":"rv"}
+wait 2
+{"cmd":"command","name":"setgodmode","args":"Lisset on","id":"gm"}
+wait 1
+{"cmd":"command","name":"stand","id":"up"}
+wait 2
+{"cmd":"command","name":"peace","id":"p0"}
+wait 2
+{"cmd":"radial","item":"Varek","entry":44,"id":"call"}
+wait 14
+{"cmd":"command","name":"createcreature","args":"womp_rat","id":"spawn1"}
+wait 3
+find womp
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk1"}
+wait 25
+{"cmd":"command","name":"createcreature","args":"womp_rat","id":"spawn2"}
+wait 3
+find womp
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk2"}
+wait 25
+{"cmd":"command","name":"createcreature","args":"womp_rat","id":"spawn3"}
+wait 3
+find womp
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk3"}
+wait 25
+# Every enemy is dead: within a few seconds nobody is in combat.
+wait 10

@@ -16,7 +16,9 @@ puts the real character in the world with no client connection and drives it:
 - follow or stay, join the owner's group, assist (only while the owner is fighting)
   or passive. It fights only enemies within the engage range of the owner that still
   have the owner, the companion or a group member on their defender list, and leaves
-  combat by itself (as a player's `/peace`) 3 s after nothing near is fighting the party;
+  combat by itself (as a player's `/peace`) 3 s after nothing near is fighting the party.
+  An enemy the companion kills is also taken off the owner's and the group's players'
+  defender lists, so they leave combat too (#109: Core3 does this for the killer only);
 - a rotation of special attacks, healing, and entertainer performances;
 - trade with its owner only, and its inventory opens for its owner from its radial;
 - a Creature Handler calls its best creature pet, which fights what the companion fights;
