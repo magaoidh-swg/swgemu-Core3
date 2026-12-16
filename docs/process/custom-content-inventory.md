@@ -17,7 +17,7 @@ edit kept on purpose, with the reason), **moved in #96**.
 | Companion datapad entry template | `custom_scripts/object/intangible/pet/companion_entry.lua` | moved in #96 (was `object/intangible/pet/`, with an include line in its stock `serverobjects.lua`, now back to upstream) |
 | Companion trainer screens | `mobile/conversations/trainer/trainer_conv.lua` (stock) | **flagged**: six empty `companion_*` screens in every trainer conversation. Templates are built before `custom_scripts` loads and cannot be registered twice (`DUPLICATE_CONVO`), so there is no override path. Kept; 50 lines, screens only |
 | Portable trainer droid | `custom_scripts/screenplays/portable_trainer/`, `custom_scripts/mobile/portable_trainer/`, `custom_scripts/object/intangible/pet/trainer_droid_entry.lua` | ok (built there for #96; no stock file edited) |
-| Dungeon master | `custom_scripts/screenplays/dungeon_master/` | ok |
+| Game master | `custom_scripts/screenplays/game_master/` | ok |
 | Server events to the agent | `custom_scripts/screenplays/gm_events/` | ok: wraps `PlayerTriggers` and `CityControlLanding:spawnCityLanding`, observers on players |
 | Agent overrides | `custom_scripts/agent/managers/*.lua` (the agent's volume, not in git) | ok: loaded by `ServerRates::runCustomManagerConfig` after the profile |
 | Server profile (managers) | `custom_scripts/managers/*.lua` | ok: loaded after the stock manager configs by `ServerRates::runCustomManagerConfig` (FactionManager: Core3's own hook) |
@@ -31,7 +31,7 @@ C++ cannot move to `custom_scripts`. Each item says why Lua was not enough.
 | System | Files | Why C++ |
 |---|---|---|
 | [Companions](../systems/companions.md) | `managers/companion/*`, `CompanionSheet.cpp` and `RequestBiographyCommand.h` (examining your own companion, #106), guards in `PlayerObjectImplementation.cpp`, `PlayerObject.idl`, `PlayerManagerImplementation.cpp`, `SelectCharacterCallback.h`, `ItemDropTradeCallback.h`, `MountCommand.h`, `DismountCommand.h`, `GroundZoneComponent.cpp`, `SpaceZoneComponent.cpp`, `ServerCore.cpp`, `ContainerComponent.cpp`, `RadialManagerImplementation.cpp`, `DuelCommand.h`, `CombatManager.cpp`, `SquadLeaderCommand.h`, `PlayerObjectMenuComponent.cpp`, `ComponentManager.cpp`, `CompanionEntryAttributeListComponent.h` | Driving a character with no client (movement, combat, trades, logout) needs engine access; the guards are hooks at the points the engine assumes a client |
-| [Dungeon master](../systems/dungeon-master.md) | `DungeonMasterBindings.cpp`, `DirectorManager.cpp`/`.h`, `WeatherManager.idl`, `WeatherManagerImplementation.cpp` | New Lua bindings (group join, fixed weather, checked wrappers, client datatable reads, agent events) |
+| [Game master](../systems/game-master.md) | `GameMasterBindings.cpp`, `DirectorManager.cpp`/`.h`, `WeatherManager.idl`, `WeatherManagerImplementation.cpp` | New Lua bindings (group join, fixed weather, checked wrappers, client datatable reads, agent events) |
 | Item stat setters | `objects/tangible/**/Lua*Object.*` and the matching `.idl` | New Lua bindings for item stats |
 | [Agent chat](../systems/agent-chat.md) | `server/chat/AgentChat*`, `ChatManagerImplementation.cpp`, `NameManager.cpp`, `server/web/RESTServer.cpp`, `CreateTicketMessageCallback.h` (help tickets to the agent) | Chat routing and the REST API; `AgentChat::postEvent` for server events |
 | Login and console robustness | `SelectCharacterCallback.h` (select logging), `CompanionManager::dismissForLogin` (bounded wait), `LuaSceneObject::getContainerObject` (nil past the end), `ServerCore.cpp` `runLuaFunction` (undefined function check) | Fixes in engine code (#93, openclaw-swg#18) |
@@ -45,7 +45,7 @@ C++ cannot move to `custom_scripts`. Each item says why Lua was not enough.
 |---|---|---|
 | Local test server | `MMOCoreORB/utils/local_test_server/` | ok |
 | Lua API reference generator | `MMOCoreORB/utils/lua_api_reference/` | ok |
-| Dungeon master tests | `MMOCoreORB/utils/dungeon_master_tests/` | ok |
+| Game master tests | `MMOCoreORB/utils/game_master_tests/` | ok |
 | engine3 submodule | `MMOCoreORB/utils/engine3` → our fork, branch `magaoidh` | ok (one build fix) |
 
 ## Isolation of the C++ hooks

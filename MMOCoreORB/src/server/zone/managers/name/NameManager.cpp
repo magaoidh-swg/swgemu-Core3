@@ -327,7 +327,7 @@ int NameManager::validateName(const String& name, int species) const {
 	if (name.isEmpty())
 		return NameManagerResult::DECLINED_EMPTY;
 
-	// The dungeon master agent answers tells to this name (Core3.AgentChat.Name).
+	// The game master agent answers tells to this name (Core3.AgentChat.Name).
 	int space = name.indexOf(' ');
 
 	if (AgentChat::instance()->isAgentName(space < 0 ? name : name.subString(0, space)))

@@ -86,7 +86,7 @@ zone processing threads (`SWGPRECU_ZONE_THREADS`).
 - Theme park credit rewards × 5 (wraps `ThemeParkLogic:giveCredits`).
 - City landing (stock GCW event: the planet's controlling faction lands, Darth
   Vader or Leia Organa walks through the city and speaks): rolled at 50% every hour
-  (stock 15% every 6 hours). Start one on demand, for the dungeon master or an
+  (stock 15% every 6 hours). Start one on demand, for the game master or an
   admin: `runLuaFunction ServerProfile:cityLanding` (random city) or
   `ServerProfile:cityLanding:<n>` with 1 Coronet, 2 Bela Vistal, 3 Theed, 4 Moenia,
   5 Bestine, 6 Anchorhead. It plays only with a player within 150 m of the landing

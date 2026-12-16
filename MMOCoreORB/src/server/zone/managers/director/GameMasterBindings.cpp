@@ -3,8 +3,8 @@
 		See file COPYING for copying conditions.
 */
 
-// Lua globals for the dungeon master screenplay (custom_scripts/screenplays/
-// dungeon_master): kill and revive a player, apply and clear a buff, set the
+// Lua globals for the game master screenplay (custom_scripts/screenplays/
+// game_master): kill and revive a player, apply and clear a buff, set the
 // weather, and check that a character name exists. Each returns true, or
 // false and a short reason, so the module can report a refusal.
 

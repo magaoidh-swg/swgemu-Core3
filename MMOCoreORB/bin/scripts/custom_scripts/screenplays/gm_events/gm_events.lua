@@ -9,8 +9,8 @@
 --       agent is polling (AgentChat), so it costs nothing when the agent is off.
 -- How:  wraps PlayerTriggers (login, logout) and CityControlLanding, observes
 --       BADGEAWARDED and PLAYERKILLED on each player, and calls dmAgentEvent
---       (DungeonMasterBindings.cpp). The online roster is shared memory.
---       Docs: docs/systems/dungeon-master.md. Issue: magaoidh-swg/openclaw-swg#24.
+--       (GameMasterBindings.cpp). The online roster is shared memory.
+--       Docs: docs/systems/game-master.md. Issue: magaoidh-swg/openclaw-swg#24.
 
 GmEvents = ScreenPlay:new {
 	ENABLED = true,

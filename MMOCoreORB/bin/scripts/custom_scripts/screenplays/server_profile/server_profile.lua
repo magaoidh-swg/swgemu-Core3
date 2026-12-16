@@ -22,7 +22,7 @@ ServerProfile = ScreenPlay:new {
 -- City landing, the stock GCW event (screenplays/gcw/city_control_landing.lua):
 -- the planet's controlling faction lands at one of six cities (1 Coronet,
 -- 2 Bela Vistal, 3 Theed, 4 Moenia, 5 Bestine, 6 Anchorhead) and walks through
--- it. Rolled more often here; the dungeon master or an admin can start one with
+-- it. Rolled more often here; the game master or an admin can start one with
 --   runLuaFunction ServerProfile:cityLanding        (a random city)
 --   runLuaFunction ServerProfile:cityLanding:3      (Theed)
 -- The stock function needs a number; console arguments arrive as strings.

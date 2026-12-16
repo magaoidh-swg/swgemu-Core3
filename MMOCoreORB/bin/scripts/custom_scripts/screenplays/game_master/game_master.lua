@@ -1,13 +1,14 @@
--- Dungeon master control surface.
+-- Game master control surface (the module was DungeonMaster until #112;
+-- the old name is an alias at the end of this file).
 -- Loaded from custom screenplays. The deployed image may replace
 -- bin/scripts/custom_scripts/screenplays/screenplays.lua; that file needs:
---   includeFile("../custom_scripts/screenplays/dungeon_master/dungeon_master.lua")
+--   includeFile("../custom_scripts/screenplays/game_master/game_master.lua")
 --
 -- Top-level code only defines functions. It does not register observers,
 -- events or hooks. Tags, event steps and budgets live in shared memory
 -- because each worker thread has its own Lua state.
 
-DungeonMaster = DungeonMaster or {}
+GameMaster = GameMaster or {}
 
 local TAG_SLOT = "dm_tag"
 local KEY_TAGS = "dm:tags"
@@ -243,7 +244,7 @@ local function json_decode(text)
 	return value
 end
 
-DungeonMaster.json = {encode = json_encode, decode = json_decode}
+GameMaster.json = {encode = json_encode, decode = json_decode}
 
 local function finish(payload)
 	if type(payload) ~= "table" then
@@ -434,7 +435,7 @@ local function raise_limit(key, defaultValue, requested)
 	return current
 end
 
-function DungeonMaster:_charge(kind)
+function GameMaster:_charge(kind)
 	local limitKey = kind == "item" and KEY_ITEM_LIMIT or KEY_SPAWN_LIMIT
 	local usedKey = kind == "item" and KEY_ITEM_USED or KEY_SPAWN_USED
 	local defaultLimit = kind == "item" and DEFAULT_ITEM_LIMIT or DEFAULT_SPAWN_LIMIT
@@ -453,7 +454,7 @@ function DungeonMaster:_charge(kind)
 	return true
 end
 
-function DungeonMaster:_release(kind)
+function GameMaster:_release(kind)
 	local usedKey = kind == "item" and KEY_ITEM_USED or KEY_SPAWN_USED
 	local used = mem_get(usedKey)
 	if used > 0 then
@@ -685,7 +686,7 @@ local function read_undo()
 	return json_decode(raw)
 end
 
-function DungeonMaster:_spawn(spec)
+function GameMaster:_spawn(spec)
 	local kind = spec.kind
 	if blank(kind) then
 		kind = "mobile"
@@ -760,7 +761,7 @@ function DungeonMaster:_spawn(spec)
 	return payload
 end
 
-function DungeonMaster:_despawn(spec)
+function GameMaster:_despawn(spec)
 	local pointer, err = with_ref(spec)
 	if pointer == nil then
 		err.action = "despawn"
@@ -812,7 +813,7 @@ local function apply_move(pointer, pos)
 	return true
 end
 
-function DungeonMaster:_move(spec)
+function GameMaster:_move(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "move"
@@ -861,7 +862,7 @@ function DungeonMaster:_move(spec)
 	return {ok = true, action = "move", id = info.id, tag = info.tag, previous = previous}
 end
 
-function DungeonMaster:_follow(spec)
+function GameMaster:_follow(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "follow"
@@ -908,7 +909,7 @@ local function parse_points(text)
 	return points
 end
 
-function DungeonMaster:_patrol(spec)
+function GameMaster:_patrol(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "patrol"
@@ -947,7 +948,7 @@ function DungeonMaster:_patrol(spec)
 	return {ok = true, action = "patrol", id = info.id, points = #points, movement = AI_PATROLLING}
 end
 
-function DungeonMaster:_attack(spec)
+function GameMaster:_attack(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "attack"
@@ -985,7 +986,7 @@ function DungeonMaster:_attack(spec)
 	return {ok = true, action = "attack", id = info.id, target = pointer_id(target), method = "engageCombat"}
 end
 
-function DungeonMaster:_say(spec)
+function GameMaster:_say(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "say"
@@ -1027,7 +1028,7 @@ local function restore_credits(pointer, previous)
 	return true
 end
 
-function DungeonMaster:_give(spec)
+function GameMaster:_give(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "give"
@@ -1090,7 +1091,7 @@ function DungeonMaster:_give(spec)
 	return {ok = true, action = "give", id = info.id, item = itemId, template = template, tag = tag}
 end
 
-function DungeonMaster:_take(spec)
+function GameMaster:_take(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "take"
@@ -1178,7 +1179,7 @@ function DungeonMaster:_take(spec)
 	return {ok = true, action = "take", id = info.id, item = foundId}
 end
 
-function DungeonMaster:_kill(spec)
+function GameMaster:_kill(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "kill"
@@ -1209,7 +1210,7 @@ function DungeonMaster:_kill(spec)
 	return {ok = true, action = "kill", id = info.id, method = "inflictDamage", dry = flag(spec.dry) or nil}
 end
 
-function DungeonMaster:_revive(spec)
+function GameMaster:_revive(spec)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = "revive"
@@ -1229,7 +1230,7 @@ function DungeonMaster:_revive(spec)
 	return {ok = true, action = "revive", id = info.id, method = "dmRevive"}
 end
 
-function DungeonMaster:_buff(spec, binding)
+function GameMaster:_buff(spec, binding)
 	local pointer, err, info = with_ref(spec)
 	if pointer == nil then
 		err.action = binding == "dmRemoveBuff" and "clearBuff" or "buff"
@@ -1253,7 +1254,7 @@ function DungeonMaster:_buff(spec, binding)
 	return {ok = true, action = action, id = info.id, name = name, method = binding, dry = flag(spec.dry) or nil}
 end
 
-function DungeonMaster:_group(spec)
+function GameMaster:_group(spec)
 	local leader, leaderErr, leaderInfo = with_ref(spec.leader or spec.ref)
 	if leader == nil then
 		leaderErr.action = "group"
@@ -1278,7 +1279,7 @@ function DungeonMaster:_group(spec)
 	return {ok = true, action = "group", leader = leaderInfo.id, member = pointer_id(member)}
 end
 
-function DungeonMaster:_ungroup(spec)
+function GameMaster:_ungroup(spec)
 	local pointer, err, info = with_ref(spec.member or spec)
 	if pointer == nil then
 		err.action = "ungroup"
@@ -1298,7 +1299,7 @@ function DungeonMaster:_ungroup(spec)
 	return {ok = true, action = "ungroup", id = info.id}
 end
 
-function DungeonMaster:_tell(spec)
+function GameMaster:_tell(spec)
 	local name = unescape(spec.name or spec.player or spec.ref)
 	local text = unescape(spec.text)
 	if blank(name) or text == nil then
@@ -1326,13 +1327,13 @@ function DungeonMaster:_tell(spec)
 		return {ok = false, error = "player_not_loaded", name = name, action = "tell"}
 	end
 	if not flag(spec.dry) then
-		sendMail("DungeonMaster", "Tell", text, name)
+		sendMail("GameMaster", "Tell", text, name)
 	end
 	audit("tell", {name = name, delivered = "mail", dry = flag(spec.dry)})
 	return {ok = true, action = "tell", name = name, delivered = "mail", dry = flag(spec.dry) or nil}
 end
 
-function DungeonMaster:_weather(spec)
+function GameMaster:_weather(spec)
 	local zone = unescape(spec.zone)
 	local weather = unescape(spec.weather)
 	if blank(zone) or weather == nil then
@@ -1351,7 +1352,7 @@ function DungeonMaster:_weather(spec)
 	return {ok = true, action = "weather", zone = zone, weather = weather, method = "dmSetWeather", dry = flag(spec.dry) or nil}
 end
 
-function DungeonMaster:_list(spec)
+function GameMaster:_list(spec)
 	local eventName = unescape(spec.event)
 	local objects = {}
 	for _, tag in ipairs(read_tags()) do
@@ -1370,7 +1371,7 @@ function DungeonMaster:_list(spec)
 	return {ok = true, action = "list", count = #objects, objects = objects}
 end
 
-function DungeonMaster:_sweep(spec)
+function GameMaster:_sweep(spec)
 	local eventName = unescape(spec.event)
 	local removed = {}
 	local tags = {}
@@ -1432,7 +1433,7 @@ local function run_step(self, step)
 	return {ok = false, error = "bad_argument", field = "action", action = tostring(action)}
 end
 
-function DungeonMaster:_eventStart(spec)
+function GameMaster:_eventStart(spec)
 	local id = unescape(spec.id)
 	if blank(id) or type(spec.steps) ~= "table" or #spec.steps == 0 then
 		return {ok = false, error = "bad_argument", field = "steps", action = "event_start"}
@@ -1458,12 +1459,12 @@ function DungeonMaster:_eventStart(spec)
 		return {ok = false, error = "not_available", binding = "createEvent", action = "event_start"}
 	end
 	local delay = tonumber(spec.steps[1].delay) or 0
-	createEvent(delay, "DungeonMaster", "onEventStep", pointer, id)
+	createEvent(delay, "GameMaster", "onEventStep", pointer, id)
 	audit("event_start", {id = id, steps = #spec.steps, anchor = info.id})
 	return {ok = true, action = "event_start", id = id, steps = #spec.steps, anchor = info.id}
 end
 
-function DungeonMaster:_eventStop(spec)
+function GameMaster:_eventStop(spec)
 	local id = unescape(spec.id or spec.ref)
 	if blank(id) then
 		return {ok = false, error = "bad_argument", field = "id", action = "event_stop"}
@@ -1478,14 +1479,14 @@ function DungeonMaster:_eventStop(spec)
 	if event.anchor and type(cancelEvent) == "function" and type(getSceneObject) == "function" then
 		local pointer = getSceneObject(tonumber(event.anchor))
 		if pointer ~= nil then
-			cancelEvent("DungeonMaster", "onEventStep", pointer)
+			cancelEvent("GameMaster", "onEventStep", pointer)
 		end
 	end
 	audit("event_stop", {id = id})
 	return {ok = true, action = "event_stop", id = id}
 end
 
-function DungeonMaster:onEventStep(pObject, eventId)
+function GameMaster:onEventStep(pObject, eventId)
 	eventId = unescape(eventId)
 	local raw = sm_get(ev_key(eventId or ""))
 	if raw == "" then
@@ -1519,7 +1520,7 @@ function DungeonMaster:onEventStep(pObject, eventId)
 			anchor = getSceneObject(tonumber(event.anchor))
 		end
 		if anchor ~= nil then
-			createEvent(tonumber(nextStep.delay) or 0, "DungeonMaster", "onEventStep", anchor, eventId)
+			createEvent(tonumber(nextStep.delay) or 0, "GameMaster", "onEventStep", anchor, eventId)
 		end
 	end
 	return finish({
@@ -1533,7 +1534,7 @@ function DungeonMaster:onEventStep(pObject, eventId)
 	})
 end
 
-function DungeonMaster:_undo()
+function GameMaster:_undo()
 	local undo = read_undo()
 	if undo == nil then
 		return {ok = false, error = "nothing_to_undo", action = "undo"}
@@ -1561,7 +1562,7 @@ local function native_or_console(first, builder, ...)
 	return builder(first, ...)
 end
 
-function DungeonMaster:spawn(first, ...)
+function GameMaster:spawn(first, ...)
 	local spec = native_or_console(first, function(kind, zone, template, x, z, y, heading, parent, tag, eventName, respawn)
 		return {
 			kind = kind, zone = zone, template = template, x = x, z = z, y = y,
@@ -1571,49 +1572,49 @@ function DungeonMaster:spawn(first, ...)
 	return finish(self:_spawn(spec))
 end
 
-function DungeonMaster:despawn(first, ...)
+function GameMaster:despawn(first, ...)
 	local spec = native_or_console(first, function(ref, database, destructive)
 		return {ref = ref, database = database, destructive = destructive}
 	end, ...)
 	return finish(self:_despawn(spec))
 end
 
-function DungeonMaster:move(first, ...)
+function GameMaster:move(first, ...)
 	local spec = native_or_console(first, function(ref, x, z, y, parent, dry, undo)
 		return {ref = ref, x = x, z = z, y = y, parent = parent, dry = dry, undo = undo}
 	end, ...)
 	return finish(self:_move(spec))
 end
 
-function DungeonMaster:follow(first, ...)
+function GameMaster:follow(first, ...)
 	local spec = native_or_console(first, function(ref, target)
 		return {ref = ref, target = target}
 	end, ...)
 	return finish(self:_follow(spec))
 end
 
-function DungeonMaster:patrol(first, ...)
+function GameMaster:patrol(first, ...)
 	local spec = native_or_console(first, function(ref, points)
 		return {ref = ref, points = points}
 	end, ...)
 	return finish(self:_patrol(spec))
 end
 
-function DungeonMaster:attack(first, ...)
+function GameMaster:attack(first, ...)
 	local spec = native_or_console(first, function(ref, target)
 		return {ref = ref, target = target}
 	end, ...)
 	return finish(self:_attack(spec))
 end
 
-function DungeonMaster:say(first, ...)
+function GameMaster:say(first, ...)
 	local spec = native_or_console(first, function(ref, text)
 		return {ref = ref, text = text}
 	end, ...)
 	return finish(self:_say(spec))
 end
 
-function DungeonMaster:give(first, ...)
+function GameMaster:give(first, ...)
 	local spec = native_or_console(first, function(ref, templateOrCredits, itemTag)
 		local spec = {ref = ref, itemTag = itemTag}
 		local text = unescape(templateOrCredits)
@@ -1627,7 +1628,7 @@ function DungeonMaster:give(first, ...)
 	return finish(self:_give(spec))
 end
 
-function DungeonMaster:take(first, ...)
+function GameMaster:take(first, ...)
 	local spec = native_or_console(first, function(ref, templateOrCredits)
 		local spec = {ref = ref}
 		local text = unescape(templateOrCredits)
@@ -1641,63 +1642,63 @@ function DungeonMaster:take(first, ...)
 	return finish(self:_take(spec))
 end
 
-function DungeonMaster:kill(first, ...)
+function GameMaster:kill(first, ...)
 	local spec = native_or_console(first, function(ref)
 		return {ref = ref}
 	end, ...)
 	return finish(self:_kill(spec))
 end
 
-function DungeonMaster:revive(first, ...)
+function GameMaster:revive(first, ...)
 	local spec = native_or_console(first, function(ref)
 		return {ref = ref}
 	end, ...)
 	return finish(self:_revive(spec))
 end
 
-function DungeonMaster:buff(first, ...)
+function GameMaster:buff(first, ...)
 	local spec = native_or_console(first, function(ref, name)
 		return {ref = ref, name = name}
 	end, ...)
 	return finish(self:_buff(spec, "dmApplyBuff"))
 end
 
-function DungeonMaster:clearBuff(first, ...)
+function GameMaster:clearBuff(first, ...)
 	local spec = native_or_console(first, function(ref, name)
 		return {ref = ref, name = name}
 	end, ...)
 	return finish(self:_buff(spec, "dmRemoveBuff"))
 end
 
-function DungeonMaster:group(first, ...)
+function GameMaster:group(first, ...)
 	local spec = native_or_console(first, function(leader, member)
 		return {leader = leader, member = member}
 	end, ...)
 	return finish(self:_group(spec))
 end
 
-function DungeonMaster:ungroup(first, ...)
+function GameMaster:ungroup(first, ...)
 	local spec = native_or_console(first, function(member)
 		return {member = member}
 	end, ...)
 	return finish(self:_ungroup(spec))
 end
 
-function DungeonMaster:tell(first, ...)
+function GameMaster:tell(first, ...)
 	local spec = native_or_console(first, function(name, text)
 		return {name = name, text = text}
 	end, ...)
 	return finish(self:_tell(spec))
 end
 
-function DungeonMaster:weather(first, ...)
+function GameMaster:weather(first, ...)
 	local spec = native_or_console(first, function(zone, weather)
 		return {zone = zone, weather = weather}
 	end, ...)
 	return finish(self:_weather(spec))
 end
 
-function DungeonMaster:list(first, ...)
+function GameMaster:list(first, ...)
 	local spec = native_or_console(first, function(eventName)
 		return {event = eventName}
 	end, ...)
@@ -1707,7 +1708,7 @@ function DungeonMaster:list(first, ...)
 	return finish(self:_list(spec))
 end
 
-function DungeonMaster:sweep(first, ...)
+function GameMaster:sweep(first, ...)
 	local spec = native_or_console(first, function(eventName, destructive)
 		return {event = eventName, destructive = destructive, database = destructive}
 	end, ...)
@@ -1717,7 +1718,7 @@ function DungeonMaster:sweep(first, ...)
 	return finish(self:_sweep(spec))
 end
 
-function DungeonMaster:eventStart(first, ...)
+function GameMaster:eventStart(first, ...)
 	local spec = native_or_console(first, function(id, anchor, steps)
 		local parsed = steps
 		if type(steps) == "string" then
@@ -1736,18 +1737,18 @@ function DungeonMaster:eventStart(first, ...)
 	return finish(self:_eventStart(spec))
 end
 
-function DungeonMaster:eventStop(first, ...)
+function GameMaster:eventStop(first, ...)
 	local spec = native_or_console(first, function(id)
 		return {id = id}
 	end, ...)
 	return finish(self:_eventStop(spec))
 end
 
-function DungeonMaster:undo()
+function GameMaster:undo()
 	return finish(self:_undo())
 end
 
-function DungeonMaster:setBudget(spawnLimit, itemLimit)
+function GameMaster:setBudget(spawnLimit, itemLimit)
 	if type(spawnLimit) == "table" then
 		itemLimit = spawnLimit.item or spawnLimit.item_budget
 		spawnLimit = spawnLimit.spawn or spawnLimit.spawn_budget
@@ -1757,14 +1758,14 @@ function DungeonMaster:setBudget(spawnLimit, itemLimit)
 	return finish({ok = true, action = "setBudget", spawn = spawn, item = item})
 end
 
-DungeonMaster.event = DungeonMaster.event or {}
+GameMaster.event = GameMaster.event or {}
 
-function DungeonMaster.event.start(spec)
-	return DungeonMaster:eventStart(spec)
+function GameMaster.event.start(spec)
+	return GameMaster:eventStart(spec)
 end
 
-function DungeonMaster.event.stop(spec)
-	return DungeonMaster:eventStop(spec)
+function GameMaster.event.stop(spec)
+	return GameMaster:eventStop(spec)
 end
 
 -- Core3's SceneObject(), CreatureObject() and friends (object_manager.lua) return one
@@ -1900,12 +1901,12 @@ local function guard_constructor(name, original, opts)
 end
 
 local function charge_or_error(kind)
-	if not DungeonMaster:_charge(kind) then
+	if not GameMaster:_charge(kind) then
 		error({ok = false, error = "budget_exceeded", kind = kind})
 	end
 end
 
-function DungeonMaster:call(first, functionName, ...)
+function GameMaster:call(first, functionName, ...)
 	local opts
 	local args
 	if type(first) == "table" then
@@ -2076,7 +2077,7 @@ end
 --
 -- Why:  the game master should run a Lua snippet and get real values back,
 --       without a module per task, a reload, or string-only arguments.
--- What: DungeonMaster:eval(id, opts...) runs /tmp/gm-eval/<id>.lua in the
+-- What: GameMaster:eval(id, opts...) runs /tmp/gm-eval/<id>.lua in the
 --       same sandbox as call (budgets, checked wrappers, no os/io/debug) and
 --       writes the outcome to /tmp/gm-eval/<id>.json. The snippet's return
 --       values and print() output come back as JSON. Helpers in the snippet:
@@ -2086,7 +2087,7 @@ end
 --       same flags as call. Characters in protect=Name,Name are read-only
 --       unless allow_protected=1.
 -- How:  the swg-dm plugin writes the snippet with docker exec, sends
---       runLuaFunction DungeonMaster:eval:<id>:..., and reads the JSON file.
+--       runLuaFunction GameMaster:eval:<id>:..., and reads the JSON file.
 -- ---------------------------------------------------------------------------
 
 local EVAL_DIR = "/tmp/gm-eval/"
@@ -2315,7 +2316,7 @@ local function write_eval_result(id, payload)
 	return finish({ok = payload.ok, action = "eval", id = id})
 end
 
-function DungeonMaster:eval(id, ...)
+function GameMaster:eval(id, ...)
 	id = unescape(id)
 	if type(id) ~= "string" or not id:match(EVAL_ID) then
 		return finish({ok = false, error = "bad_argument", field = "id", action = "eval"})
@@ -2469,4 +2470,10 @@ end
 -- A reload re-runs this file on the thread that next touches Lua.
 -- Clearing the per-call budget here is safe: a call cannot be in progress
 -- on this state while the file is loading.
-DungeonMaster._callBudget = nil
+GameMaster._callBudget = nil
+
+-- The module was called DungeonMaster until #112. The old name stays an
+-- alias of the same table for one release, so a game master driver that
+-- still calls runLuaFunction DungeonMaster:... keeps working, and so do
+-- events scheduled under the old name. Remove it in the release after.
+DungeonMaster = GameMaster

@@ -179,7 +179,7 @@ namespace server {
 		static int getRegion(lua_State* L);
 		static int forcePeace(lua_State* L);
 		static int forceGroupJoin(lua_State* L);
-		// Dungeon master bindings (DungeonMasterBindings.cpp).
+		// Game master bindings (GameMasterBindings.cpp).
 		static int dmKill(lua_State* L);
 		static int dmRevive(lua_State* L);
 		static int dmApplyBuff(lua_State* L);
