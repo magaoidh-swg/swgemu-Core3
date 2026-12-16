@@ -1,17 +1,24 @@
-# Dungeon master
+# Game master
 
 ## Why
 
-An agent (the dungeon master in `magaoidh-swg/openclaw-swg`) runs events, gears
+An agent (the game master in `magaoidh-swg/swg-gamemaster`) runs events, gears
 characters and helps players on a server with no human staff online. It needs a
 safe, scriptable control surface.
 
 ## What
 
-- **Dungeon master screenplay.** One Lua module an agent calls from the console or
+- **Game master screenplay.** One Lua module an agent calls from the console or
   from a script: spawn, move, combat, group, tagged objects in shared memory, an
-  event runner that survives reload, and `DungeonMaster:call` with an instruction
+  event runner that survives reload, and `GameMaster:call` with an instruction
   budget and checked object wrappers.
+
+  The module was called `DungeonMaster` until #112. `DungeonMaster` stays an alias
+  of the same table for one release, so a driver that still calls
+  `runLuaFunction DungeonMaster:...` keeps working. Names that are data or protocol
+  keep their `dm` form: the C++ bindings (`dmKill`, `dmObjectKinds`, ...), the
+  shared-memory keys (`dm:tags`, ...), the `dm_tag` object slot and the `DM ` prefix
+  of each result line.
 - **Item stat setters.** Lua can set and read:
   - weapons: damage, speed, wound chance, costs, ranges, slicing, damage over time;
   - armour: resists, effectiveness, encumbrance, slicing;
@@ -25,7 +32,7 @@ safe, scriptable control surface.
   out, with no invite window.
 - **Fixed weather.** `WeatherManager::setFixedWeather` holds a planet's weather at
   one value (0 clear to 4 worst) with no automatic changes.
-- **Game master eval (openclaw-swg #22).** `DungeonMaster:eval:<id>:<options>` runs the
+- **Game master eval (openclaw-swg #22).** `GameMaster:eval:<id>:<options>` runs the
   Lua snippet in `/tmp/gm-eval/<id>.lua` in the module's sandbox and writes the
   return values, as JSON, to `<id>.json`, so the agent gets real results instead of
   log lines. Pointers come back as object descriptions. Modes: `mode=read` refuses
@@ -49,13 +56,13 @@ safe, scriptable control surface.
 
 | Part | File |
 |---|---|
-| The module, and its full reference | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/dungeon_master/` (`dungeon_master.lua`, `README.md`) |
-| Tests | `MMOCoreORB/utils/dungeon_master_tests/test_dungeon_master.lua` |
-| Bindings (C++, no Lua equivalent) | `MMOCoreORB/src/server/zone/managers/director/DungeonMasterBindings.cpp`, `DirectorManager.cpp`/`.h` |
+| The module, and its full reference | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/game_master/` (`game_master.lua`, `README.md`) |
+| Tests | `MMOCoreORB/utils/game_master_tests/test_game_master.lua` |
+| Bindings (C++, no Lua equivalent) | `MMOCoreORB/src/server/zone/managers/director/GameMasterBindings.cpp`, `DirectorManager.cpp`/`.h` |
 | Item stat setters (C++) | `objects/tangible/**/Lua*Object.*` and the matching `.idl` getters and setters |
 | Fixed weather (C++) | `managers/weather/WeatherManager.idl`, `WeatherManagerImplementation.cpp` |
-| Eval (Lua) | `dungeon_master.lua`, section "Game master eval" |
-| Datatable reads and events (C++) | `dmReadDataTable`, `dmAgentEvent` in `DungeonMasterBindings.cpp`; `AgentChat::postEvent`; `CreateTicketMessageCallback.h` |
+| Eval (Lua) | `game_master.lua`, section "Game master eval" |
+| Datatable reads and events (C++) | `dmReadDataTable`, `dmAgentEvent` in `GameMasterBindings.cpp`; `AgentChat::postEvent`; `CreateTicketMessageCallback.h` |
 | Server events (Lua) | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/gm_events/gm_events.lua` |
 | Agent overrides | `ServerRates::runCustomManagerConfig` in `server/zone/managers/ServerRates.h` |
 

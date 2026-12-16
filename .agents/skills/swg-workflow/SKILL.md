@@ -14,7 +14,7 @@ docs) before changing anything.
 | Repo | What | Notes |
 |---|---|---|
 | `magaoidh-swg/swgemu-Core3` (this one, public) | The server | Default branch `magaoidh` = upstream `unstable` + our work: everything up to 2026-12-13 is **one squashed commit** on top of upstream (the old history is on `archive/magaoidh-pre-squash-20261213`), and each later PR lands as one squashed commit on top. `unstable` mirrors upstream; never commit there |
-| `magaoidh-swg/openclaw-swg` (public) | The dungeon-master agent: OpenClaw plugins `swg-dm`, `swg-chat` | Released as tarballs (`scripts/release.sh`), installed on the gateway |
+| `magaoidh-swg/openclaw-swg` (public) | The game-master agent: OpenClaw plugins `swg-dm`, `swg-chat` | Released as tarballs (`scripts/release.sh`), installed on the gateway |
 | `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings), OpenClaw config | Gets automated backup commits from Tower: pull before editing |
 | `magaoidh-swg/swgemu-engine3` | engine3 fork (one build fix) | Submodule `MMOCoreORB/utils/engine3` |
 

@@ -20,7 +20,7 @@ Each system has a Why / What / How doc in [docs/](docs/README.md).
 |---|---|---|
 | Companions | Call another character of your account; the server drives it at your side | [docs/systems/companions.md](docs/systems/companions.md) |
 | Portable trainer droid | A datapad entry calls a droid that trains every profession but Jedi | [docs/systems/portable-trainer.md](docs/systems/portable-trainer.md) |
-| Dungeon master | The agent's Lua control module and eval (Lua with JSON results), server events to the agent, agent manager overrides, item stat setters, group join, fixed weather | [docs/systems/dungeon-master.md](docs/systems/dungeon-master.md) |
+| Game master | The agent's Lua control module and eval (Lua with JSON results), server events to the agent, agent manager overrides, item stat setters, group join, fixed weather | [docs/systems/game-master.md](docs/systems/game-master.md) |
 | Tells to the agent | Staff `/tell` the agent; a REST API carries the tells | [docs/systems/agent-chat.md](docs/systems/agent-chat.md) |
 | Server rates and profile | `Core3.Rates.*` and a Lua profile: fast progression, generous loot and crafting, the village in 3-day phases, features on | [docs/systems/server-rates.md](docs/systems/server-rates.md) |
 | Headless client | `core3client`, kept as the in-game test tool | [docs/tooling/headless-client.md](docs/tooling/headless-client.md) |
@@ -50,7 +50,7 @@ Coding agents: [AGENTS.md](AGENTS.md) and the skills in `.agents/skills/` (Claud
 
 - Deployment, server configuration (for example the character limits and the XP
   multiplier) and the image build: `pjmagee/unraid`, `stacks/swgprecu`.
-- The dungeon master agent and its provisioning Lua: `magaoidh-swg/openclaw-swg`.
+- The game master agent and its provisioning Lua: `magaoidh-swg/openclaw-swg`.
 - Planning: the [org board](https://github.com/orgs/magaoidh-swg/projects/1). Game,
-  companion, server and deploy issues are filed here; dungeon master issues in
+  companion, server and deploy issues are filed here; game master issues in
   `magaoidh-swg/openclaw-swg`.

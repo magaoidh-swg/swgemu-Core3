@@ -2,7 +2,7 @@
 
 ## Why
 
-Staff in game talk to the dungeon master agent the way they talk to anyone: with
+Staff in game talk to the game master agent the way they talk to anyone: with
 `/tell`. The agent is not a character, so the server routes those tells to it.
 
 ## What
@@ -18,7 +18,7 @@ Staff in game talk to the dungeon master agent the way they talk to anyone: with
   admin level 0): logins, badges, deaths, help tickets, city landings and a dm turn,
   from the `gm_events` screenplay through `dmAgentEvent`, and help tickets from
   `CreateTicketMessageCallback`. Only while the agent is connected, so a stopped agent
-  does not come back to a backlog. See [dungeon-master.md](dungeon-master.md).
+  does not come back to a backlog. See [game-master.md](game-master.md).
 - **REST API** (needs `ENABLE_REST_SERVER`):
   - `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>` is a long poll of at most 25 s.
     It drops messages up to `after` and keeps at most 200. A newer poll ends an
