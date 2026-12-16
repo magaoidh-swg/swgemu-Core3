@@ -45,3 +45,6 @@ the front matter or the table above disagree.
 - This repository is public: no credentials, infrastructure details or real players'
   character names in commits, issues or PRs.
 - Restart the live server only with nobody online and after a backup.
+- An issue closes only after its change is deployed and seen working on the live server,
+  with the evidence on the issue (live log lines, the local test output, screenshots where
+  there is something to see) and anything not verified said plainly (`swg-workflow`, step 8).

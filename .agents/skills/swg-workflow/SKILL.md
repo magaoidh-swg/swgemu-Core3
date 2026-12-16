@@ -65,13 +65,23 @@ default to the upstream repository.
    on it).
 7. **Merge** with "Squash and merge", so `magaoidh` stays a short history on top of
    upstream.
-8. **Deploy** (skill `swg-deploy`) and move the issue to Done.
+8. **Deploy** (skill `swg-deploy`), **verify where it runs, then close.** A merged PR
+   does not close its issue (write `Refs #<n>` if the PR would otherwise close it too
+   early, or reopen it). After the deploy, see the change working on the live server and
+   put the evidence on the issue in a closing comment: the deployed commit, the log lines
+   from the live server that show it (addresses and real players' names redacted), the
+   output of the local test server run, and screenshots where there is something to see.
+   Say plainly what could not be verified and why; while anything is unverified the issue
+   stays open. Then close it and move it to Done.
 
 ## Definition of Done
 
 Issue with Why/What/How on the board; code in `custom_scripts` or justified C++;
 header; system doc and inventory updated; builds; Lua checks and tests pass; tried on
-the local test server; PR merged; deployed; issue Done.
+the local test server; PR merged; deployed; seen working on the live server, with the
+evidence (live log lines, the local test output, screenshots where there is something
+to see) and anything not verified stated plainly in a comment on the issue; only then
+closed and Done.
 
 ## Other skills here
 
