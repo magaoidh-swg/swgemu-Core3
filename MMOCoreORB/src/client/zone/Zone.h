@@ -39,6 +39,7 @@ class Zone : public Thread, public Mutex, public Logger {
 	std::map<uint32, std::pair<String, String>> pendingCommands;
 	std::map<uint32, std::pair<String, String>> pendingTells;
 	uint32 tellSequence;
+	uint32 mailSequence;
 
 	Time startTime;
 	bool started;
@@ -257,6 +258,12 @@ public:
 	 * @return false when not connected
 	 */
 	bool sendTicket(const UnicodeString& body);
+
+	/**
+	 * Send a mail (ChatPersistentMessageToServer), as the client's mail window does.
+	 * @return false when not connected
+	 */
+	bool sendMail(const String& recipient, const UnicodeString& subject, const UnicodeString& body);
 
 	/**
 	 * Answer a SUI page (SuiEventNotification): eventIndex 0 is OK, 1 is Cancel;

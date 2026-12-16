@@ -22,6 +22,7 @@ Zone::Zone(ClientCore* core, uint32 account, const String& sessionID, const Stri
 
 	worldState = new WorldState(core);
 	tellSequence = 0;
+	mailSequence = 0;
 
 	client = nullptr;
 	clientThread = nullptr;
@@ -227,6 +228,27 @@ bool Zone::sendTicket(const UnicodeString& body) {
 	msg->insertInt(0); // category
 	msg->insertInt(0); // subcategory
 	msg->insertUnicode(body);
+
+	client->sendMessage(msg);
+
+	return true;
+}
+
+bool Zone::sendMail(const String& recipient, const UnicodeString& subject, const UnicodeString& body) {
+	if (client == nullptr || !isConnected()) {
+		return false;
+	}
+
+	// ChatPersistentMessageToServer, as server/zone/packets/chat/ChatPersistentMessageToServerCallback.h parses it.
+	BaseMessage* msg = new BaseMessage();
+	msg->insertShort(0x07);
+	msg->insertInt(0x25A29FA6);
+	msg->insertUnicode(body);
+	msg->insertInt(0); // no attachments
+	msg->insertInt(++mailSequence);
+	msg->insertUnicode(subject);
+	msg->insertInt(0); // spacer
+	msg->insertAscii(recipient);
 
 	client->sendMessage(msg);
 

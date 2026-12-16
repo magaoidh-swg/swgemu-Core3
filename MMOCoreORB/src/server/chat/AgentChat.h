@@ -25,7 +25,7 @@ namespace creature {
 }
 }
 
-// One tell a staff member sent to the agent's name.
+// One tell or mail a staff member sent to the agent's name.
 class AgentChatMessage {
 public:
 	uint64 id = 0;
@@ -35,6 +35,11 @@ public:
 	uint32 adminLevel = 0;
 	String text;
 	uint32 time = 0;
+	// Empty for a tell; "mail" for a mail (#110). A mail's text is
+	// "mail from <name>: <subject>", a newline and the body; the subject is
+	// also kept on its own.
+	String kind;
+	String subject;
 };
 
 // Tells to a configured name (Core3.AgentChat.Name) go to an outside agent
@@ -60,6 +65,9 @@ public:
 	static const int REPLY_PART_CHARS = 240;
 	static const int MAX_REPLY_PARTS = 16;
 	static const int MAX_REPLY_CHARS = REPLY_PART_CHARS * MAX_REPLY_PARTS;
+	// A mail's subject is cut to this many characters. Its body may be as long
+	// as the client allows (ChatManager::PM_MAXSIZE).
+	static const int MAX_MAIL_SUBJECT_CHARS = 200;
 
 private:
 	std::mutex mutex;
@@ -73,6 +81,11 @@ private:
 
 	bool isConnectedLocked();
 
+	// Checks that the sender is staff, fills the sender fields and queues the
+	// message while the agent is connected (tooLong: over its limit).
+	// Shared by tells and mail.
+	TellResult queueFromStaff(server::zone::objects::creature::CreatureObject* sender, AgentChatMessage& message, bool tooLong);
+
 public:
 	AgentChat();
 
@@ -83,6 +96,10 @@ public:
 	// Called from ChatManager for a tell to the agent's name. sender is the
 	// player who sent it; the text has not been formatted.
 	TellResult receiveTell(server::zone::objects::creature::CreatureObject* sender, const UnicodeString& text);
+
+	// Called from ChatPersistentMessageToServerCallback for a mail to the
+	// agent's name (#110). Same rules as a tell; the whole mail is one message.
+	TellResult receiveMail(server::zone::objects::creature::CreatureObject* sender, const UnicodeString& subject, const UnicodeString& body);
 
 	// REST: drops messages up to and including `after`, then waits up to
 	// waitSeconds for one after it. A newer poll ends an older one's wait, and

@@ -1,9 +1,10 @@
-# Tells to the agent
+# Tells and mail to the agent
 
 ## Why
 
 Staff in game talk to the game master agent the way they talk to anyone: with
-`/tell`. The agent is not a character, so the server routes those tells to it.
+`/tell`, or with mail for a longer message. The agent is not a character, so the
+server routes those tells and mails to it.
 
 ## What
 
@@ -13,6 +14,19 @@ Staff in game talk to the game master agent the way they talk to anyone: with
   real character with that name still gets its tells.
   - Staff get "sent", or "offline" when the agent has not polled within `ConnectedSeconds`.
   - Everyone else gets "no person by that name".
+- **Mail (#110):** staff mail `<Name>` to hand the agent a longer message, such as a
+  list of things to do. The mail reaches the agent as one message, under the same
+  rules as a tell. A real character with that name still gets its mail.
+  - Staff get "Your mail was passed to <Name>", "<Name> is offline. Your mail was not
+    delivered" when the agent has not polled within `ConnectedSeconds`, or "too long"
+    for a body over the client's limit (`PM_MAXSIZE`, 4000 characters). The subject
+    is cut to 200 characters.
+  - Everyone else gets "There is no player named", as for any unknown name.
+  - The inbox entry's `text` is `mail from <name>: <subject>`, a newline and the
+    body, so a reader that knows only tells shows it whole. It also has
+    `"kind": "mail"` and `"subject"`. Tells have no `kind`.
+  - The agent answers by tell (the reply endpoint), or by mail through the game
+    master module when the answer is long or the sender is offline.
 - **Name reserved:** new characters, renames and pets cannot take it.
 - **Server events:** `AgentChat::postEvent` queues a line from `Server` (account and
   admin level 0): logins, badges, deaths, help tickets, city landings and a dm turn,
@@ -31,8 +45,9 @@ Staff in game talk to the game master agent the way they talk to anyone: with
 
 ## How
 
-C++ only (chat routing and the REST server have no Lua side):
+C++ only (chat and mail routing and the REST server have no Lua side: a mail
+goes from the client packet straight to `ChatManager::sendMail`, with no Lua event):
 `MMOCoreORB/src/server/chat/AgentChat.*`, `AgentChatSplit.cpp`,
-`ChatManagerImplementation.cpp`, `managers/name/NameManager.cpp`,
+`ChatManagerImplementation.cpp`, `ChatPersistentMessageToServerCallback.h` (mail), `managers/name/NameManager.cpp`,
 `MMOCoreORB/src/server/web/RESTServer.cpp`. The agent's side is the `swg-chat`
 channel in `magaoidh-swg/openclaw-swg`.

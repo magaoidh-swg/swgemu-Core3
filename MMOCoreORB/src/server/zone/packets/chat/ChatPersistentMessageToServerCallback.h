@@ -10,6 +10,7 @@
 
 #include "server/zone/packets/MessageCallback.h"
 #include "server/chat/ChatManager.h"
+#include "server/chat/AgentChat.h"
 #include "server/zone/objects/building/BuildingObject.h"
 #include "server/zone/objects/guild/GuildObject.h"
 #include "server/chat/StringIdChatParameterVector.h"
@@ -239,6 +240,25 @@ public:
 
 		if (chatManager == nullptr || playerManager == nullptr)
 			return 0;
+
+		// Mail to the agent's name (Core3.AgentChat.Name) goes to the agent,
+		// unless a real character has that name (#110). Anyone who may not
+		// reach the agent gets the same answer as for a name nobody has.
+		if (!playerManager->containsPlayer(recipientName) && AgentChat::instance()->isAgentName(recipientName)) {
+			auto result = AgentChat::instance()->receiveMail(player, header, body);
+			String agentName = AgentChat::instance()->getName();
+
+			if (result == AgentChat::QUEUED) {
+				player->sendSystemMessage("Your mail was passed to " + agentName + ".");
+				return ChatManager::IM_SUCCESS;
+			} else if (result == AgentChat::NOT_CONNECTED) {
+				player->sendSystemMessage(agentName + " is offline. Your mail was not delivered.");
+				return ChatManager::IM_OFFLINE;
+			} else if (result == AgentChat::TOO_LONG) {
+				player->sendSystemMessage("Your mail to " + agentName + " is too long and was not delivered.");
+				return ChatManager::IM_TOOLONG;
+			}
+		}
 
 		if (!playerManager->containsPlayer(recipientName)) {
 			StringIdChatParameter noname;

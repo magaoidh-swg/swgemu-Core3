@@ -53,6 +53,41 @@ AgentChat::TellResult AgentChat::receiveTell(CreatureObject* sender, const Unico
 	if (sender == nullptr || getName().isEmpty())
 		return DISABLED;
 
+	AgentChatMessage message;
+	try {
+		message.text = text.toString();
+	} catch (const std::range_error&) {
+		// An unpaired surrogate; the client does not send one.
+		return TOO_LONG;
+	}
+
+	return queueFromStaff(sender, message, text.length() > server::chat::ChatManager::IM_MAXSIZE);
+}
+
+AgentChat::TellResult AgentChat::receiveMail(CreatureObject* sender, const UnicodeString& subject, const UnicodeString& body) {
+	if (sender == nullptr || getName().isEmpty())
+		return DISABLED;
+
+	AgentChatMessage message;
+	message.kind = "mail";
+
+	try {
+		String subjectText = subject.toString().trim();
+
+		if (subjectText.length() > MAX_MAIL_SUBJECT_CHARS)
+			subjectText = subjectText.subString(0, MAX_MAIL_SUBJECT_CHARS);
+
+		message.subject = subjectText;
+		message.text = "mail from " + sender->getFirstName() + ": " + subjectText + "\n" + body.toString();
+	} catch (const std::range_error&) {
+		// An unpaired surrogate; the client does not send one.
+		return TOO_LONG;
+	}
+
+	return queueFromStaff(sender, message, body.length() > server::chat::ChatManager::PM_MAXSIZE);
+}
+
+AgentChat::TellResult AgentChat::queueFromStaff(CreatureObject* sender, AgentChatMessage& message, bool tooLong) {
 	auto ghost = sender->getPlayerObject();
 
 	if (ghost == nullptr)
@@ -65,20 +100,14 @@ AgentChat::TellResult AgentChat::receiveTell(CreatureObject* sender, const Unico
 	if (adminLevel == 0 || adminLevel < minAdminLevel)
 		return NOT_ALLOWED;
 
-	if (text.length() > server::chat::ChatManager::IM_MAXSIZE)
+	// After the staff check, so a player learns nothing from the length.
+	if (tooLong)
 		return TOO_LONG;
 
-	AgentChatMessage message;
 	message.from = sender->getFirstName();
 	message.oid = sender->getObjectID();
 	message.accountId = ghost->getAccountID();
 	message.adminLevel = adminLevel;
-	try {
-		message.text = text.toString();
-	} catch (const std::range_error&) {
-		// An unpaired surrogate; the client does not send one.
-		return TOO_LONG;
-	}
 	message.time = (uint32)::time(nullptr);
 
 	{
@@ -96,7 +125,7 @@ AgentChat::TellResult AgentChat::receiveTell(CreatureObject* sender, const Unico
 
 	arrived.notify_all();
 
-	info(true) << "tell " << message.id << " from " << message.from << " (admin " << adminLevel << ")";
+	info(true) << (message.kind.isEmpty() ? "tell " : "mail ") << message.id << " from " << message.from << " (admin " << adminLevel << ")";
 
 	return QUEUED;
 }

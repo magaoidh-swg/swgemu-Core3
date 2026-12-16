@@ -152,7 +152,7 @@ void RESTServer::registerEndpoints() {
 		mChatManagerProxy->handle(apiRequest);
 	}));
 
-	// Tells staff sent to the agent's name (Core3.AgentChat.Name). Long poll:
+	// Tells and mail staff sent to the agent's name (Core3.AgentChat.Name). Long poll:
 	// drops messages up to `after`, then waits up to `wait` seconds for more.
 	addEndpoint(RESTEndpoint("GET:/v1/chat/agent/inbox/", {}, [this] (APIRequest& apiRequest) -> void {
 		auto agentChat = AgentChat::instance();
@@ -186,6 +186,14 @@ void RESTServer::registerEndpoints() {
 			item["admin_level"] = message.adminLevel;
 			item["text"] = message.text;
 			item["time"] = message.time;
+
+			// A mail (#110): text already reads "mail from <name>: <subject>" and
+			// the body, so a reader that knows only tells shows it whole.
+			if (!message.kind.isEmpty()) {
+				item["kind"] = message.kind;
+				item["subject"] = message.subject;
+			}
+
 			list.push_back(item);
 		}
 
