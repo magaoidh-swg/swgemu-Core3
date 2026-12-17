@@ -14,8 +14,8 @@ docs) before changing anything.
 | Repo | What | Notes |
 |---|---|---|
 | `magaoidh-swg/swgemu-Core3` (this one, public) | The server | Default branch `magaoidh` = upstream `unstable` + our work: everything up to 2026-12-13 is **one squashed commit** on top of upstream (the old history is on `archive/magaoidh-pre-squash-20261213`), and each later PR lands as one squashed commit on top. `unstable` mirrors upstream; never commit there |
-| `magaoidh-swg/swg-gamemaster` (public; earlier name `openclaw-swg`) | The game master: an MCP server with one driver per engine (`drivers/core3` here), plus the OpenClaw channel plugin `swg-emu-precu` | Its README is the index |
-| `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings), OpenClaw config | Gets automated backup commits from Tower: pull before editing |
+| `magaoidh-swg/swg-gamemaster` (public; earlier name `openclaw-swg`) | The game master: a service with one driver per engine (`drivers/core3` here) that reads this server's agent inbox itself | Its README is the index |
+| `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings, the game master's version pin) | Gets automated backup commits from Tower: pull before editing |
 | `magaoidh-swg/swgemu-engine3` | engine3 fork (one build fix) | Submodule `MMOCoreORB/utils/engine3` |
 | `magaoidh-swg/swg-server-skills` (public, MIT) | Engine skills for any Core3 server: plugin `core3` (`core3-lua`, `core3-tuning`, `core3-server`) | Enabled here by `.claude/settings.json`; a fact true of any Core3 server goes there, with file and line |
 

@@ -1,6 +1,6 @@
 ---
 name: swg-deploy
-description: Deploy merged magaoidh-swg work to the live SWG server and the OpenClaw agent - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online and backup rules, the restart, settings such as the XP multiplier, and releasing and installing the swg-dm plugin. Use after a PR merges, or for any change to the live server or the agent.
+description: Deploy merged magaoidh-swg work to the live SWG server - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online and backup rules, the restart, settings such as the XP multiplier, and what the game master service beside it needs. Use after a PR merges, or for any change to the live server or its game master.
 ---
 
 # Deploying
@@ -70,22 +70,21 @@ same: tag the running image with the new ref and pin it, no rebuild or restart.
 Otherwise build from the new ref; the live server should run exactly the
 `magaoidh` head.
 
-## The agent (openclaw-swg)
+## The game master (swg-gamemaster)
 
-1. Bump the plugin version (`package.json`, `openclaw.plugin.json`, the version test,
-   README install lines and an "Upgrading from" note), PR, merge.
-2. In WSL from a clean clone: `bash scripts/release.sh swg-dm`, then from Windows
-   `gh release create swg-dm-v<ver> <tgz> <tgz>.sha256 --repo magaoidh-swg/openclaw-swg --target main`.
-3. In `pjmagee/unraid`, set `installedVersion` in `apps/OpenClaw/patches/MANIFEST.json`.
-   New tools also go in the swgemu agent's `tools.allow` (and the main agent's
-   `tools.deny`) in `apps/OpenClaw/openclaw.json`, and in `workspace-swgemu/AGENTS.md`.
-   Live: `docker exec OpenClaw openclaw config set agents.entries.swgemu.tools.allow '[...]' --strict-json`
-   (check the path with `config get` first; entries is a map keyed by agent id).
-4. Install on Tower. `apps/OpenClaw/deploy.sh` without `--apply` is a dry run; its
-   apply rewrites the whole live OpenClaw config from git and reverts the owner's live
-   edits. Unless the dry run's config change is yours alone, install just the plugin:
-   snapshot `openclaw.json` under a unique name, download the release, `sha256sum -c`,
-   `docker cp` it into `OpenClaw:/tmp`, `docker exec OpenClaw openclaw plugins install
-   /tmp/<tgz> --force`, then `docker restart OpenClaw` and check
-   `curl http://127.0.0.1:18789/healthz` is 200 (the Discord voice bridge needs
-   `/vc leave` + `/vc join` after a restart).
+The game master is the service of `magaoidh-swg/swg-gamemaster` (driver `core3`). It is a
+container of the same Tower stack as the game server, pinned by version in the stack's `.env`;
+there is no plugin to release or install and no agent host to configure.
+
+- It reads the game's agent inbox itself and answers staff tells, mail and game events
+  ([agent chat](../../../docs/systems/agent-chat.md)). It needs the **chat-only** REST key
+  (`Core3.RESTServer.AgentChatToken` in the game, `SWG_MCP_CHAT_TOKEN` in the service), never
+  the master key, and the agent-chat settings on both sides: `Core3.AgentChat.*` in the game;
+  `tellIntake`, `chatUrl` and `agentChatName` in the service. Only one reader may poll the inbox.
+- A Core3 build that changes the GameMaster screenplay
+  (`custom_scripts/screenplays/game_master/`), its bindings, or the agent chat and REST server:
+  after the restart, check the game master against it (its `status`, a staff tell answered in
+  game, and a tool that uses what changed). A field an older module ignores is the usual break.
+- Its own release and deploy procedure (versions, settings, switching the intake on and off) is
+  in that repository: `docs/core3.md` and its README. Bumping its version is a change to the
+  stack's pin, made like a `CORE3_REF` bump.

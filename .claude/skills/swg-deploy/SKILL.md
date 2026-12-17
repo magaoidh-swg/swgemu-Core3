@@ -1,6 +1,6 @@
 ---
 name: swg-deploy
-description: Deploy merged magaoidh-swg work to the live SWG server and the OpenClaw agent - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online and backup rules, the restart, settings such as the XP multiplier, and releasing and installing the swg-dm plugin. Use after a PR merges, or for any change to the live server or the agent.
+description: Deploy merged magaoidh-swg work to the live SWG server - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online and backup rules, the restart, settings such as the XP multiplier, and what the game master service beside it needs. Use after a PR merges, or for any change to the live server or its game master.
 ---
 
 # swg-deploy
