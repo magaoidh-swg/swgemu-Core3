@@ -79,7 +79,8 @@ linked from the WSL checkout, so a rebuild or Lua edit applies at the next start
 
 `MMOCoreORB/utils/local_test_server/qa.py` (copied to `~/swg-test/qa.py`) drives
 `core3client` on the QA account (admin, characters Lisset
-and Varek). Never use a real player's account or characters.
+and Varek) on the local test server, or on the live server's test account (below). Never
+use a real player's or the owner's account or characters.
 
 ```sh
 python3 qa.py session Lisset < steps.txt > run.log 2>&1
@@ -101,6 +102,35 @@ Steps, one per line: a control command as JSON (`{"cmd":"command","name":"peace"
 - The session logs out at the end (30 s countdown). Outside a safe area the character
   then stays link dead for 3 minutes.
 - Two sessions at once: start the first in the background, sleep, start the second.
+
+## The live server's test account
+
+Both game servers are private, single-user development servers, and the live Pre-CU
+server has its own test account (account admin level 15) with two test characters, an
+owner and a companion. Live verification uses them, with the headless client and the
+live server's log: a Pre-CU issue is verified on the live server with a test character,
+the same standard as on the NGE server.
+
+- Its settings are on this machine only, untracked, beside the QA account's:
+  `~/swg-test/live-precu.env` (login host, account name, `QA_TAG`) and
+  `~/swg-test/.live-precu-password`. The account, the characters and how they were made
+  are in the private ops notes. Never write the password into a repository, issue or log.
+- `qa.py` reads `QA_LOGIN_HOST`, `QA_LOGIN_PORT`, `QA_USERNAME`, `QA_PWFILE` and `QA_TAG`
+  (defaults: the local test server and the QA account):
+
+  ```sh
+  cd ~/swg-test && . ./live-precu.env
+  python3 qa.py session <character> < steps.txt > live-run.log 2>&1
+  ```
+
+- The session ends with a logout; wait for `loggedOut` and check that `pgrep core3client`
+  is empty. Log out in a starting town, clean up what you spawned, and keep the character
+  there.
+- The live server's console and log, read and written the way skill `swg-deploy` describes;
+  the server is never restarted for a test.
+- Never use a real player's or the owner's account or characters, never try a destructive
+  command on the live server to see it refuse, and quote its log lines with addresses and
+  real players' names redacted.
 
 ## Report honestly
 

@@ -25,8 +25,12 @@ default to the upstream repository.
 
 ## Rules
 
-- No credentials in git. Never act on the owner's own characters; tests use the QA
-  test account on the local test server.
+- Both game servers (this Pre-CU one and the NGE one) are private, single-user development
+  servers. Test accounts and test characters on the live servers are allowed. The live
+  Pre-CU server has a test account with test characters (skill `swg-build-test`, "The live
+  server's test account"); live verification uses it, with the headless client. Local
+  changes are first tried with the QA account on the local test server.
+- No credentials in git. Never act on the owner's own characters or accounts.
 - Both public repos: issues, PRs and commit messages are public. No infrastructure
   details (hosts, IPs, paths on Tower) or character names of real players there.
 - Restart the live server only with nobody online and after a backup (skill
@@ -67,8 +71,10 @@ default to the upstream repository.
    upstream.
 8. **Deploy** (skill `swg-deploy`), **verify where it runs, then close.** A merged PR
    does not close its issue (write `Refs #<n>` if the PR would otherwise close it too
-   early, or reopen it). After the deploy, see the change working on the live server and
-   put the evidence on the issue in a closing comment: the deployed commit, the log lines
+   early, or reopen it). After the deploy, see the change working on the live server
+   with the live test character (headless client) and the server's log, the same
+   standard as on the NGE server, and put the evidence on the issue in a closing comment:
+   the deployed commit, the headless client's output on the live server, the log lines
    from the live server that show it (addresses and real players' names redacted), the
    output of the local test server run, and screenshots where there is something to see.
    Say plainly what could not be verified and why; while anything is unverified the issue
@@ -78,14 +84,15 @@ default to the upstream repository.
 
 Issue with Why/What/How on the board; code in `custom_scripts` or justified C++;
 header; system doc and inventory updated; builds; Lua checks and tests pass; tried on
-the local test server; PR merged; deployed; seen working on the live server, with the
-evidence (live log lines, the local test output, screenshots where there is something
+the local test server; PR merged; deployed; seen working on the live server with the
+live test character and the server's log, with the evidence (the live client output, live log lines, the local test output, screenshots where there is something
 to see) and anything not verified stated plainly in a comment on the issue; only then
 closed and Done.
 
 ## Other skills here
 
-- `swg-build-test`: building in WSL, the local test server and the headless client.
+- `swg-build-test`: building in WSL, the local test server, the headless client, and the
+  live server's test account.
 - `swg-core3-lua`: what this fork adds to the shared `core3-lua` (Lua and engine pitfalls).
 - `swg-deploy`: getting a merged change onto the live server and the agent.
 - `swg-tuning`: the fork's rates and overrides, on top of the shared `core3-tuning`.
