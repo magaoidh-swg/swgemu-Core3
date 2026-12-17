@@ -218,10 +218,11 @@ attack uses `engageCombat`. Say uses `spatialChat`. There is no private-tell
 binding: an online player receives `sendSystemMessage`, and any other name
 receives `sendMail` from `GameMaster`.
 
-## Eval: a snippet with results (openclaw-swg #22)
+## Eval: a snippet with results (swg-gamemaster #22)
 
 `runLuaFunction GameMaster:eval:<id>[:option...]` runs `/tmp/gm-eval/<id>.lua` and
-writes `/tmp/gm-eval/<id>.json`. The plugin (`swg_eval` in swg-dm) writes the file,
+writes `/tmp/gm-eval/<id>.json`. The caller, the `eval` tool of the game master's
+`core3` driver (`drivers/core3/gm.ts` in `magaoidh-swg/swg-gamemaster`), writes the file,
 sends the line and reads the result; `<id>` is letters, digits, `_` and `-`.
 
 ```json

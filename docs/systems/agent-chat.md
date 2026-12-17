@@ -32,7 +32,11 @@ server routes those tells and mails to it.
   admin level 0): logins, badges, deaths, help tickets, city landings and a dm turn,
   from the `gm_events` screenplay through `dmAgentEvent`, and help tickets from
   `CreateTicketMessageCallback`. Only while the agent is connected, so a stopped agent
-  does not come back to a backlog. See [game-master.md](game-master.md).
+  does not come back to a backlog. With the game master service reading the inbox,
+  an event reaches an agent only as a turn of a name that chose that kind on the
+  service's Names page: a death, a badge, a help ticket, or a login with something
+  open (swg-gamemaster #264). A logout, a city landing and the dm turn start nothing
+  there. See [game-master.md](game-master.md).
 - **REST API** (needs `ENABLE_REST_SERVER`):
   - **Keys (#120):** every request carries `Authorization: Bearer <key>`. The master key
     `Core3.RESTServer.APIToken` opens every endpoint. `Core3.RESTServer.AgentChatToken`
@@ -59,5 +63,9 @@ goes from the client packet straight to `ChatManager::sendMail`, with no Lua eve
 `ChatManagerImplementation.cpp`, `ChatPersistentMessageToServerCallback.h` (mail), `managers/name/NameManager.cpp`,
 `MMOCoreORB/src/server/web/RESTServer.cpp` (the endpoints, and the chat key in `checkAuth`:
 an exact match on the two endpoint keys, because the endpoint patterns are unanchored
-regular expressions). The agent's side is the `swg-chat`
-channel in `magaoidh-swg/openclaw-swg`.
+regular expressions).
+
+The agent's side is in `magaoidh-swg/swg-gamemaster`, and it has two readers of the
+inbox, of which only one may read it at a time: the OpenClaw channel plugin
+`plugins/swg-emu-precu`, for an agent host, or the game master service itself with
+`tellIntake` on (`drivers/core3/intake.ts`, `chat.ts`).
