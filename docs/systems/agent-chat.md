@@ -34,6 +34,14 @@ server routes those tells and mails to it.
   `CreateTicketMessageCallback`. Only while the agent is connected, so a stopped agent
   does not come back to a backlog. See [game-master.md](game-master.md).
 - **REST API** (needs `ENABLE_REST_SERVER`):
+  - **Keys (#120):** every request carries `Authorization: Bearer <key>`. The master key
+    `Core3.RESTServer.APIToken` opens every endpoint. `Core3.RESTServer.AgentChatToken`
+    (optional, 15+ characters, not equal to the master key) opens only the two endpoints
+    below, so a reader of the inbox does not hold a key that can also delete objects,
+    change configuration, kick or ban, or run console commands. On any other endpoint it
+    gets 403 `Invalid API Token`, and the log says `agent chat key refused for <endpoint>`
+    and `AUTHFAIL <endpoint>`. Unset: only the master key works, exactly as before. Too
+    short or equal to the master key: ignored, with an error line at start.
   - `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>` is a long poll of at most 25 s.
     It drops messages up to `after` and keeps at most 200. A newer poll ends an
     older one's wait. An `after` the server never issued, as after a restart,
@@ -49,5 +57,7 @@ C++ only (chat and mail routing and the REST server have no Lua side: a mail
 goes from the client packet straight to `ChatManager::sendMail`, with no Lua event):
 `MMOCoreORB/src/server/chat/AgentChat.*`, `AgentChatSplit.cpp`,
 `ChatManagerImplementation.cpp`, `ChatPersistentMessageToServerCallback.h` (mail), `managers/name/NameManager.cpp`,
-`MMOCoreORB/src/server/web/RESTServer.cpp`. The agent's side is the `swg-chat`
+`MMOCoreORB/src/server/web/RESTServer.cpp` (the endpoints, and the chat key in `checkAuth`:
+an exact match on the two endpoint keys, because the endpoint patterns are unanchored
+regular expressions). The agent's side is the `swg-chat`
 channel in `magaoidh-swg/openclaw-swg`.

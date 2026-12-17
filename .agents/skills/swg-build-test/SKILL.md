@@ -62,7 +62,7 @@ linked from the WSL checkout, so a rebuild or Lua edit applies at the next start
   deployment's entrypoint; copy it from there).
 - Agent chat and server events need the REST server: the WSL build is configured
   with `-DENABLE_REST_SERVER=ON`. In `config-extra.lua` set `Core3.RESTServerPort`,
-  `Core3.RESTServer.APIToken` (15+ characters), `SSLKeyFile`/`SSLCertFile` (a
+  `Core3.RESTServer.APIToken` (15+ characters; optionally `AgentChatToken`, the chat-only key), `SSLKeyFile`/`SSLCertFile` (a
   self-signed pair is fine) and `Core3.AgentChat.Name`, then long-poll
   `GET /v1/chat/agent/inbox/?after=N&wait=15` with `curl -k`. Events are queued only
   while something polls. The headless client files a help ticket with
