@@ -53,7 +53,7 @@ Native calls pass a table: `GameMaster:spawn({zone = "corellia", template = "ran
 |---|---|
 | `spawn` | kind (`mobile` or `object`), zone, template, x, z, y, heading, parent, tag, event, respawn. Outdoors (parent 0) z may be empty or `auto`: the ground at x, y. In a cell, z is required |
 | `despawn` | ref, database (`1`/`true`), destructive (`1`/`true`) |
-| `move` | ref, x, z, y, parent, dry, undo. z as for `spawn` |
+| `move` | ref, x, z, y, parent, dry, undo, and optionally `zone=<planet>` anywhere after the ref. z as for `spawn`, on the planet moved to. See [Moving to another planet](#moving-to-another-planet) |
 | `follow` | ref, target |
 | `patrol` | ref, points as `x,z,y;x,z,y` |
 | `attack` | ref, target. An NPC is set on the target and starts combat (`engageCombat`, as Core3 screenplays do) |
@@ -94,6 +94,7 @@ The console currently drops the Lua return value. Read the `DM ` line from the
 log. `ok` is false on failure and `error` is a stable code: `bad_argument`,
 `object_not_found`, `player_not_loaded`, `not_available`, `budget_exceeded`,
 `destructive_refused`, `nothing_to_undo`, `not_enough_credits`, `not_ai`,
+`zone_not_loaded`, `players_only`, `player_not_online`, `move_failed`,
 `group_failed`, `spawn_failed`, `give_failed`, `nil_wrapper`, `wrong_type`,
 `bad_pointer`, `instruction_budget`, `script_error`, `function_not_found`.
 
@@ -103,6 +104,37 @@ Move and credit changes include the previous position or the previous balance.
 function. `undo = true` on move, give, or take restores the previous position
 or balance from the last inverse stored in shared memory. `GameMaster:undo`
 does the same for that last record.
+
+## Moving to another planet
+
+`move` with a zone that is not the character's own moves a player to that
+planet with the engine's `SceneObject:switchZone`, as stock screenplays do
+(`jedi_trials.lua`, `corellianCorvette.lua`). The player sees the load screen.
+
+```
+runLuaFunction GameMaster:move:player=Name:3528:auto:-4804:0:zone=tatooine
+GameMaster:_move({player = "Name", zone = "tatooine", x = 3528, y = -4804, z = "auto", parent = 0})
+```
+
+On the console the zone is the keyword argument `zone=<planet>`: the console
+drops empty arguments (`a::b` arrives as `a`, `b`), so a zone in a fixed place
+after empty dry and undo would land in the wrong slot.
+
+- z empty or `auto` outdoors is the ground at x, y on the new planet. Parent
+  defaults to 0 (outdoors) on a new planet; a cell id there needs a z.
+- The reply adds `zone` (the planet moved to) and `from` (the planet left):
+  `{"ok":true,"action":"move","id":"…","previous":{…},"zone":"tatooine","from":"naboo"}`.
+  A move that stays on the planet (no zone, or the character's own) has no
+  `zone` or `from` and is the teleport it always was.
+- `undo = true` (or `GameMaster:undo`) moves the player back to the planet and
+  the position they left, inside the cell they were in.
+- Refused: a zone name that is not letters, digits and `_`, or a space zone
+  (`bad_argument`, `field = "zone"`); a zone not loaded on this server
+  (`zone_not_loaded`, with `zone`); an NPC or object (`players_only`); a
+  character that is offline or link dead (`player_not_online`), since
+  `switchZone` would put it in the world; no `isZoneEnabled` binding
+  (`not_available`).
+- `dry = true` returns the target, `zone` and `from` without moving.
 
 ## Tags
 

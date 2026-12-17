@@ -102,9 +102,18 @@ local function wrap_scene(object)
 			end
 			return nil
 		end,
+		getPositionX = function() return object.localX or object.x end,
+		getPositionY = function() return object.localY or object.y end,
+		getPositionZ = function() return object.localZ or object.z end,
 		teleport = function(_, x, z, y, parent)
 			object.x, object.z, object.y, object.parent = x, z, y, parent or 0
+			object.localX, object.localY, object.localZ = nil, nil, nil
 			object.teleports = (object.teleports or 0) + 1
+		end,
+		switchZone = function(_, zone, x, z, y, parent)
+			object.zone, object.x, object.z, object.y, object.parent = zone, x, z, y, parent or 0
+			object.localX, object.localY, object.localZ = nil, nil, nil
+			object.switches = (object.switches or 0) + 1
 		end,
 		destroyObjectFromWorld = function()
 			object.inWorld = false
@@ -160,6 +169,12 @@ function CreatureObject(pointer)
 		isPlayerCreature = function() return object.player and true or false end,
 		isAiAgent = function() return object.ai and true or false end,
 		isDead = function() return object.dead and true or false end,
+		getPlayerObject = function()
+			if not object.player then
+				return nil
+			end
+			return {owner = object}
+		end,
 		sendSystemMessage = function(_, text)
 			systems[#systems + 1] = {id = object.id, text = text}
 		end,
@@ -240,7 +255,11 @@ function PlayerObject(pointer)
 	if pointer == nil then
 		return nil
 	end
-	return {pointer = pointer}
+	local owner = type(pointer) == "table" and pointer.owner or nil
+	return {
+		pointer = pointer,
+		isOnline = function() return owner ~= nil and owner.offline ~= true end,
+	}
 end
 
 function spawnMobile(zone, template, respawn, x, z, y, heading, parent)
@@ -475,6 +494,66 @@ check(world[tonumber(spawnResult.id)].y == movedFrom.y, "undo restores y")
 
 local nothing = decode(GameMaster:undo())
 check(nothing.ok == false and nothing.error == "nothing_to_undo", "undo with nothing stored")
+
+-- The same-planet reply keeps its shape: no zone fields.
+local samePlanet = decode(GameMaster:move({player = "Hero", x = 11, y = 21, z = 1, parent = 0}))
+check(samePlanet.ok == true and samePlanet.zone == nil and samePlanet.from == nil, "same-planet move has no zone fields")
+check(hero and world[hero].teleports == 1 and (world[hero].switches or 0) == 0, "same-planet move teleports")
+local sameZoneNamed = decode(GameMaster:move({player = "Hero", x = 12, y = 22, z = 1, parent = 0, zone = "corellia"}))
+check(sameZoneNamed.ok == true and sameZoneNamed.zone == nil and world[hero].teleports == 2, "naming the current planet stays a teleport")
+GameMaster:undo()
+GameMaster:undo()
+
+-- Another planet: switchZone, refused when the zone is not loaded.
+local loadedZones = {corellia = true, tatooine = true}
+function isZoneEnabled(zone)
+	return loadedZones[zone] == true
+end
+world[hero].x, world[hero].y, world[hero].z, world[hero].parent = 10, 20, 1, 0
+local notLoaded = decode(GameMaster:move({player = "Hero", x = 1, y = 2, zone = "naboo"}))
+check(notLoaded.ok == false and notLoaded.error == "zone_not_loaded" and notLoaded.zone == "naboo", "a zone that is not loaded is refused")
+local badZone = decode(GameMaster:move({player = "Hero", x = 1, y = 2, zone = "../x"}))
+check(badZone.ok == false and badZone.error == "bad_argument" and badZone.field == "zone", "a malformed zone is refused")
+local spaceZone = decode(GameMaster:move({player = "Hero", x = 1, y = 2, zone = "space_tatooine"}))
+check(spaceZone.ok == false and spaceZone.error == "bad_argument" and spaceZone.field == "zone", "a space zone is refused")
+local npcCross = decode(GameMaster:move({ref = "beast", x = 1, y = 2, z = 3, zone = "tatooine"}))
+check(npcCross.ok == false and npcCross.error == "players_only", "an NPC is refused a zone change")
+world[hero].offline = true
+local offlineCross = decode(GameMaster:move({player = "Hero", x = 1, y = 2, z = 3, zone = "tatooine"}))
+check(offlineCross.ok == false and offlineCross.error == "player_not_online", "a link-dead player is refused a zone change")
+world[hero].offline = nil
+local dryCross = decode(GameMaster:move({player = "Hero", x = 3500, y = -4800, z = 5, zone = "tatooine", dry = true}))
+check(dryCross.ok == true and dryCross.dry == true and dryCross.zone == "tatooine" and dryCross.from == "corellia", "dry cross-planet move")
+check(world[hero].zone == "corellia" and (world[hero].switches or 0) == 0, "dry cross-planet move does not move")
+function getWorldFloor(x, y, zone)
+	return zone == "tatooine" and 7 or 99
+end
+local crossed = decode(GameMaster:move({player = "Hero", x = 3500, y = -4800, z = "auto", parent = 0, zone = "tatooine"}))
+check(crossed.ok == true and crossed.zone == "tatooine" and crossed.from == "corellia", "cross-planet move reply")
+check(crossed.previous.x == 10 and crossed.previous.y == 20, "cross-planet move reports the previous position")
+check(world[hero].zone == "tatooine" and world[hero].switches == 1, "cross-planet move uses switchZone")
+check(world[hero].x == 3500 and world[hero].y == -4800 and world[hero].z == 7, "cross-planet move: position and ground on the new planet")
+getWorldFloor = nil
+local crossBack = decode(GameMaster:move({player = "Hero", undo = true}))
+check(crossBack.ok == true and crossBack.zone == "corellia", "undo of a cross-planet move")
+check(world[hero].zone == "corellia" and world[hero].x == 10 and world[hero].y == 20 and world[hero].switches == 2, "undo goes back to the old planet")
+local consoleCross = decode(GameMaster:move("player=Hero", "3501", "5", "-4801", "0", "zone=tatooine"))
+check(consoleCross.ok == true and world[hero].zone == "tatooine", "console cross-planet move (zone=<name> argument)")
+local consoleDry = decode(GameMaster:move("player=Hero", "1", "5", "2", "0", "1", "zone=corellia"))
+check(consoleDry.ok == true and consoleDry.dry == true and consoleDry.zone == "corellia" and world[hero].zone == "tatooine", "console dry flag with a zone keyword")
+local globalUndo = decode(GameMaster:undo())
+check(globalUndo.ok == true and world[hero].zone == "corellia" and world[hero].x == 10, "GameMaster:undo moves back across planets")
+-- Inside a cell, undo goes back to the position in that cell.
+world[hero].parent, world[hero].localX, world[hero].localY, world[hero].localZ = 555, -3, 4, 0.5
+decode(GameMaster:move({player = "Hero", x = 3500, y = -4800, z = 5, zone = "tatooine"}))
+check(world[hero].parent == 0, "cross-planet move defaults to outdoors")
+decode(GameMaster:undo())
+check(world[hero].parent == 555 and world[hero].x == -3 and world[hero].y == 4, "undo restores the cell position")
+world[hero].parent = 0
+isZoneEnabled = nil
+local noBinding = decode(GameMaster:move({player = "Hero", x = 1, y = 2, z = 3, zone = "tatooine"}))
+check(noBinding.ok == false and noBinding.error == "not_available", "no isZoneEnabled: not_available")
+world[hero].x, world[hero].y, world[hero].z = 10, 20, 1
 
 local paid = decode(GameMaster:give({ref = "player=Hero", credits = 40}))
 check(paid.ok == true and paid.previous == 100, "give credits reports previous balance")

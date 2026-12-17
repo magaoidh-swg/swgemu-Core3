@@ -13,6 +13,14 @@ safe, scriptable control surface.
   event runner that survives reload, and `GameMaster:call` with an instruction
   budget and checked object wrappers.
 
+  `move` takes an optional zone (#118): a player who is online goes to another
+  planet with the engine's `switchZone`, as stock screenplays move players; `undo`
+  brings them back to the planet they left. A zone that is not loaded on this server
+  is refused (`zone_not_loaded`), an NPC is refused a zone change (`players_only`),
+  and so is a character that is offline or link dead (`player_not_online`). Without
+  a zone, or with the character's own, the move stays on the planet with `teleport`
+  and its reply is unchanged.
+
   The module was called `DungeonMaster` until #112. `DungeonMaster` stays an alias
   of the same table for one release, so a driver that still calls
   `runLuaFunction DungeonMaster:...` keeps working. Names that are data or protocol
