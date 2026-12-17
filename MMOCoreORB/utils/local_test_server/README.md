@@ -39,6 +39,7 @@ top what it needs and what pass and fail look like.
 | File | Checks |
 |---|---|
 | `companion-combat-exit.txt` | The owner and the companion leave combat after the last kill, also when the companion lands the killing blow (#87, #109) |
+| `companion-combat-exit-live.txt` | The same on the live server with its test account's level-1 characters (kreetles, the owner stands first) |
 
 ## Accounts and characters
 
