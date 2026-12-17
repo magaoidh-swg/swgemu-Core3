@@ -146,7 +146,9 @@ process. Do not keep tags in a Lua table: the next call may run on another
 thread, which has its own Lua state.
 
 `list` returns the records. `sweep` despawns them (optional `event` filter)
-and drops the records. An AI mobile is removed with `AiAgent:doDespawn()`.
+and drops the records. An AI mobile is first taken out of its fights with
+`forcePeace` (off every opponent's defender list, so nobody stays in combat
+because of it, #126), then removed with `AiAgent:doDespawn()`.
 Anything else is removed with `destroyObjectFromWorld`. Neither deletes a
 database row unless `database` or `destructive` is set.
 

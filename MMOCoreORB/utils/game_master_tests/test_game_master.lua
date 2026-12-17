@@ -717,10 +717,17 @@ local forced = decode(GameMaster:despawn({id = stray, destructive = true, databa
 check(forced.ok == true, "destructive=true allows the database delete")
 check(dbDestroys == 1, "destructive despawn deletes the row")
 
+local peaced = {}
+function forcePeace(pointer)
+	peaced[#peaced + 1] = {id = object_of(pointer).id, despawnsBefore = despawns}
+end
 local sweptBefore = despawns
 local swept = decode(GameMaster:sweep({event = "pit"}))
 check(swept.ok == true and swept.count == 1, "sweep removes the tagged event mobile")
 check(despawns == sweptBefore + 1, "sweep uses AiAgent:doDespawn for an NPC")
+-- #126: the NPC leaves its opponents' defender lists before it despawns.
+check(#peaced == 1 and peaced[1].despawnsBefore == sweptBefore, "despawn of an NPC calls forcePeace before doDespawn")
+forcePeace = nil
 local afterSweep = decode(GameMaster:list({event = "pit"}))
 check(afterSweep.count == 0, "sweep drops the tag record")
 

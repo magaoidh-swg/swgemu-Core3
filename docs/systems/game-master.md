@@ -21,6 +21,10 @@ safe, scriptable control surface.
   a zone, or with the character's own, the move stays on the planet with `teleport`
   and its reply is unchanged.
 
+  A despawn (`despawn`, `sweep`, `spawn action=clear`) first takes an AI out of its
+  fights with Core3's `forcePeace`, so whoever it was fighting leaves combat and can
+  log out (#126).
+
   The module was called `DungeonMaster` until #112. `DungeonMaster` stays an alias
   of the same table for one release, so a driver that still calls
   `runLuaFunction DungeonMaster:...` keeps working. Names that are data or protocol
