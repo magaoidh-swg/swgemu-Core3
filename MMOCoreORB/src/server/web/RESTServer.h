@@ -45,6 +45,9 @@ namespace server {
 
  private:
 	String mAuthHeader;
+	// magaoidh #120: a second key, Core3.RESTServer.AgentChatToken, accepted only for
+	// the agent chat inbox and reply. Empty (the default): only mAuthHeader is checked.
+	String mAgentChatAuthHeader;
 	ArrayList<RESTEndpoint, ArrayListNoReallocTrait::value> mAPIEndpoints;
 	APIProxyPlayerManager* mPlayerManagerProxy = nullptr;
 	APIProxyChatManager* mChatManagerProxy = nullptr;
@@ -56,7 +59,7 @@ namespace server {
 	void createProxies();
 	void destroyProxies();
 	void registerEndpoints();
-	bool checkAuth(http_request& request);
+	bool checkAuth(http_request& request, const String& endpointKey);
 	void routeRequest(http_request& request);
 
  public:

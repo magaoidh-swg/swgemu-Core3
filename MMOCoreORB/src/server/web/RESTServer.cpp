@@ -265,7 +265,7 @@ void RESTServer::routeRequest(http_request& request) {
 		endpointKey += "/";
 	}
 
-	if (!checkAuth(request)) {
+	if (!checkAuth(request, endpointKey)) {
 		warning() << "AUTHFAIL " << endpointKey;
 		request.reply(status_codes::Forbidden, U("Invalid API Token"));
 		return;
@@ -342,8 +342,8 @@ void RESTServer::routeRequest(http_request& request) {
 	}
 }
 
-bool RESTServer::checkAuth(http_request& request) {
-	if (mAuthHeader.isEmpty()) {
+bool RESTServer::checkAuth(http_request& request, const String& endpointKey) {
+	if (mAuthHeader.isEmpty() && mAgentChatAuthHeader.isEmpty()) {
 		return false;
 	}
 
@@ -354,7 +354,19 @@ bool RESTServer::checkAuth(http_request& request) {
 
 	auto requestToken = String(headers[header_names::authorization]);
 
-	return requestToken == mAuthHeader;
+	if (!mAuthHeader.isEmpty() && requestToken == mAuthHeader)
+		return true;
+
+	// magaoidh #120: the agent chat key opens the inbox and the reply, nothing else.
+	// Exact keys: endpoint patterns are unanchored regexes, so no pattern match here.
+	if (!mAgentChatAuthHeader.isEmpty() && requestToken == mAgentChatAuthHeader) {
+		if (endpointKey == "GET:/v1/chat/agent/inbox/" || endpointKey == "POST:/v1/chat/agent/reply/")
+			return true;
+
+		warning() << "agent chat key refused for " << endpointKey;
+	}
+
+	return false;
 }
 
 void RESTServer::createProxies() {
@@ -458,6 +470,20 @@ void RESTServer::start() {
 		error() << "Core3.RESTServer.APIToken too short, must be at least 15 characters, refusing to authorize API calls";
 	} else {
 		mAuthHeader = "Bearer " + apiAuthToken;
+	}
+
+	// magaoidh #120: optional key for the agent chat endpoints only (docs/systems/agent-chat.md).
+	auto agentChatToken = ConfigManager::instance()->getString("Core3.RESTServer.AgentChatToken", "");
+
+	if (agentChatToken.length() == 0) {
+		// Not set: only the master key, as before.
+	} else if (agentChatToken.length() < 15) {
+		error() << "Core3.RESTServer.AgentChatToken too short, must be at least 15 characters, ignoring it";
+	} else if (agentChatToken == apiAuthToken) {
+		error() << "Core3.RESTServer.AgentChatToken equals APIToken, ignoring it";
+	} else {
+		mAgentChatAuthHeader = "Bearer " + agentChatToken;
+		info() << "agent chat key set: accepted for the agent chat inbox and reply only";
 	}
 
 	createProxies();
