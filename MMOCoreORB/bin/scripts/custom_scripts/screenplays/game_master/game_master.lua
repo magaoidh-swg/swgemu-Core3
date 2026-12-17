@@ -798,6 +798,14 @@ function GameMaster:_despawn(spec)
 		return {ok = true, dry = true, action = "despawn", id = id, tag = tag ~= "" and tag or nil, database = database}
 	end
 	if is_ai(pointer) then
+		-- doDespawn leaves the creature on its opponents' defender lists, so they
+		-- stay in combat and cannot log out (#126). forcePeace (CombatManager)
+		-- takes it off each opponent's list, and an opponent whose list empties
+		-- leaves combat. It runs as a task; the creature's own list is still
+		-- there after the despawn, so the order is safe.
+		if type(forcePeace) == "function" then
+			forcePeace(pointer)
+		end
 		local agent = agent_of(pointer)
 		if agent and type(agent.doDespawn) == "function" then
 			agent:doDespawn()
