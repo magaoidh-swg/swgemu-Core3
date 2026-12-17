@@ -40,7 +40,7 @@ safe, scriptable control surface.
   out, with no invite window.
 - **Fixed weather.** `WeatherManager::setFixedWeather` holds a planet's weather at
   one value (0 clear to 4 worst) with no automatic changes.
-- **Game master eval (openclaw-swg #22).** `GameMaster:eval:<id>:<options>` runs the
+- **Game master eval (swg-gamemaster #22).** `GameMaster:eval:<id>:<options>` runs the
   Lua snippet in `/tmp/gm-eval/<id>.lua` in the module's sandbox and writes the
   return values, as JSON, to `<id>.json`, so the agent gets real results instead of
   log lines. Pointers come back as object descriptions. Modes: `mode=read` refuses
@@ -50,12 +50,13 @@ safe, scriptable control surface.
   loops. Helpers in the snippet: `inspect(target, depth)`, `find(target)`,
   `datatable(path, first, count)` (client datatables, through the C++ binding
   `dmReadDataTable`) and `str("@file:key")`.
-- **Server events to the agent (openclaw-swg #24).** `custom_scripts/screenplays/gm_events/`
+- **Server events to the agent (swg-gamemaster #24).** `custom_scripts/screenplays/gm_events/`
   posts logins, logouts, badges, deaths, city landings and a "dm turn" every two
   hours while someone is online, and `CreateTicketMessageCallback` posts help
   tickets, as AgentChat messages from `Server` (`dmAgentEvent`, AgentChat
-  `postEvent`). Nothing is queued while the agent is not polling.
-- **Agent overrides (openclaw-swg #23).** After a manager's stock config and the fork's profile,
+  `postEvent`). Nothing is queued while the agent is not polling. Which events start
+  an agent's turn depends on the inbox's reader; see [agent-chat.md](agent-chat.md).
+- **Agent overrides (swg-gamemaster #23).** After a manager's stock config and the fork's profile,
   `ServerRates::runCustomManagerConfig` also runs
   `custom_scripts/agent/managers/<file>`, the agent's own lasting overrides on its
   volume.
@@ -76,4 +77,4 @@ safe, scriptable control surface.
 
 The module loads from `custom_scripts/screenplays/screenplays.lua`. The deployed
 image replaces that file and must keep the include line. The agent that calls it
-is in `magaoidh-swg/openclaw-swg`.
+is in `magaoidh-swg/swg-gamemaster`.

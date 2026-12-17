@@ -50,7 +50,7 @@ Coding agents: [AGENTS.md](AGENTS.md) and the skills in `.agents/skills/` (Claud
 
 - Deployment, server configuration (for example the character limits and the XP
   multiplier) and the image build: `pjmagee/unraid`, `stacks/swgprecu`.
-- The game master agent and its provisioning Lua: `magaoidh-swg/openclaw-swg`.
+- The game master agent and its provisioning Lua: `magaoidh-swg/swg-gamemaster`.
 - Planning: the [org board](https://github.com/orgs/magaoidh-swg/projects/1). Game,
   companion, server and deploy issues are filed here; game master issues in
-  `magaoidh-swg/openclaw-swg`.
+  `magaoidh-swg/swg-gamemaster`.
