@@ -18,7 +18,7 @@ edit kept on purpose, with the reason), **moved in #96**.
 | Companion trainer screens | `mobile/conversations/trainer/trainer_conv.lua` (stock) | **flagged**: six empty `companion_*` screens in every trainer conversation. Templates are built before `custom_scripts` loads and cannot be registered twice (`DUPLICATE_CONVO`), so there is no override path. Kept; 50 lines, screens only |
 | Portable trainer droid | `custom_scripts/screenplays/portable_trainer/`, `custom_scripts/mobile/portable_trainer/`, `custom_scripts/object/intangible/pet/trainer_droid_entry.lua` | ok (built there for #96; no stock file edited) |
 | Game master | `custom_scripts/screenplays/game_master/` | ok |
-| Server events to the agent | `custom_scripts/screenplays/gm_events/` | ok: wraps `PlayerTriggers` and `CityControlLanding:spawnCityLanding`, observers on players |
+| Server events to the agent | `custom_scripts/screenplays/gm_events/` | ok: wraps `PlayerTriggers` and `CityControlLanding:spawnCityLanding`, one badge and one death observer per player (#125); tests `utils/game_master_tests/test_gm_events.lua` |
 | Agent overrides | `custom_scripts/agent/managers/*.lua` (the agent's volume, not in git) | ok: loaded by `ServerRates::runCustomManagerConfig` after the profile |
 | Server profile (managers) | `custom_scripts/managers/*.lua` | ok: loaded after the stock manager configs by `ServerRates::runCustomManagerConfig` (FactionManager: Core3's own hook) |
 | Server profile (screenplay) | `custom_scripts/screenplays/server_profile/` | ok: village phase length and theme park credits, by changing stock tables after they load |

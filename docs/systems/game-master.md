@@ -54,7 +54,9 @@ safe, scriptable control surface.
   posts logins, logouts, badges, deaths, city landings and a "dm turn" every two
   hours while someone is online, and `CreateTicketMessageCallback` posts help
   tickets, as AgentChat messages from `Server` (`dmAgentEvent`, AgentChat
-  `postEvent`). Nothing is queued while the agent is not polling. Which events start
+  `postEvent`). Each player carries one badge and one death observer however many
+  times it logs in (#125): a login drops the screenplay's own observers before
+  creating them again. Nothing is queued while the agent is not polling. Which events start
   an agent's turn depends on the inbox's reader; see [agent-chat.md](agent-chat.md).
 - **Agent overrides (swg-gamemaster #23).** After a manager's stock config and the fork's profile,
   `ServerRates::runCustomManagerConfig` also runs
@@ -66,7 +68,7 @@ safe, scriptable control surface.
 | Part | File |
 |---|---|
 | The module, and its full reference | `MMOCoreORB/bin/scripts/custom_scripts/screenplays/game_master/` (`game_master.lua`, `README.md`) |
-| Tests | `MMOCoreORB/utils/game_master_tests/test_game_master.lua` |
+| Tests | `MMOCoreORB/utils/game_master_tests/test_game_master.lua`, `test_gm_events.lua` (`lua5.3 <file>`) |
 | Bindings (C++, no Lua equivalent) | `MMOCoreORB/src/server/zone/managers/director/GameMasterBindings.cpp`, `DirectorManager.cpp`/`.h` |
 | Item stat setters (C++) | `objects/tangible/**/Lua*Object.*` and the matching `.idl` getters and setters |
 | Fixed weather (C++) | `managers/weather/WeatherManager.idl`, `WeatherManagerImplementation.cpp` |
