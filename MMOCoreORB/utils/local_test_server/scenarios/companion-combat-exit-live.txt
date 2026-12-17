@@ -1,0 +1,36 @@
+# Regression for #87 and #109 on the live server's test account (level-1 characters).
+#   cd ~/swg-test && . ./live-precu.env
+#   python3 qa.py session Testmate < scenarios/companion-combat-exit-live.txt > live-run.log 2>&1
+# Needs: Testmate (staff) and Testlead (its companion, a carbine equipped) on the live
+# server's test account, Testmate in a starting town. Kreetles (level 3): womp rats
+# (level 10) incapacitate level-1 characters. The companion's shots land the killing blows.
+# Pass: after each "died", the owner's "self" event says "inCombat":false within a few
+# seconds; no "you_cannot_log_out_while_in_combat"; the logout counts down to
+# "logout:safe_to_log_out". Corpses despawn by themselves.
+wait 8
+{"cmd":"command","name":"gmrevive","args":"","id":"rv"}
+wait 3
+{"cmd":"command","name":"stand","id":"up"}
+wait 4
+{"cmd":"command","name":"peace","id":"p0"}
+wait 2
+{"cmd":"radial","item":"Testlead","entry":44,"id":"call"}
+wait 14
+{"cmd":"command","name":"createcreature","args":"kreetle","id":"spawn1"}
+wait 3
+find kreetle
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk1"}
+until "died" 60
+wait 12
+{"cmd":"command","name":"createcreature","args":"kreetle","id":"spawn2"}
+wait 3
+find kreetle
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk2"}
+until "died" 60
+wait 12
+{"cmd":"command","name":"createcreature","args":"kreetle","id":"spawn3"}
+wait 3
+find kreetle
+{"cmd":"attack","target":"FOUND","name":"attack","id":"atk3"}
+until "died" 60
+wait 12

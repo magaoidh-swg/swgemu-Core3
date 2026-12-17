@@ -20,8 +20,10 @@ and is driven by another program.
 The client was built to run companion characters; server-driven companions
 replaced it for that (#48). It is kept so a coding agent can log a test character
 in and check a change in game: call a companion, fight, read system messages, talk
-to a trainer. Use a dedicated test account, never a player's own account or
-characters, and on the live server only with nobody else online. Nothing deploys it.
+to a trainer. Use a dedicated test account, never a player's or the owner's own
+account or characters: the QA account on the local test server, and on the live server
+its test account, which is how a change is verified there (skill `swg-build-test`).
+`qa.py` takes the server and account from environment variables. Nothing deploys it.
 
 For testing it also has:
 - a `radial` command, which picks a server radial entry on an object (`item`: one of

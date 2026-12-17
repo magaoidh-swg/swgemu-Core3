@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"""Drive core3client against the local test server (WSL). Test account only.
+"""Drive core3client against a Core3 server. Test accounts only.
+
+By default it logs in to the local test server (WSL) as the QA account. Environment
+variables point it at another server and account (the live server's test account):
+  QA_LOGIN_HOST   login server address (default 127.0.0.1)
+  QA_LOGIN_PORT   login server port (default 44453)
+  QA_USERNAME     account name (default qa)
+  QA_PWFILE       file holding the account's password (default ~/swg-test/.qa-password,
+                  created with a random password when missing). Never in git.
+  QA_TAG          a name for this target: its own work folder, events log and options
+                  file (~/swg-test/qa-TAG...), so runs against two servers do not mix
 
 qa.py create NAME PROFESSION          create a character on the qa account
 qa.py session NAME < steps.txt        log NAME in, run steps, log out
@@ -18,9 +28,10 @@ import json, os, re, subprocess, sys, threading, time, queue
 
 HOME = os.path.expanduser("~")
 CLIENT = HOME + "/magaoidh-swg/swgemu-Core3/MMOCoreORB/bin/core3client"
-PWFILE = HOME + "/swg-test/.qa-password"
-LOG = HOME + "/swg-test/qa-events.log"
-WORK = HOME + "/swg-test/qa"
+SUFFIX = "-" + os.environ["QA_TAG"] if os.environ.get("QA_TAG") else ""
+PWFILE = os.path.expanduser(os.environ.get("QA_PWFILE", HOME + "/swg-test/.qa-password"))
+LOG = HOME + "/swg-test/qa" + SUFFIX + "-events.log"
+WORK = HOME + "/swg-test/qa" + SUFFIX
 os.makedirs(WORK + "/log", exist_ok=True)
 
 if not os.path.exists(PWFILE):
@@ -29,8 +40,9 @@ if not os.path.exists(PWFILE):
     os.chmod(PWFILE, 0o600)
 PASSWORD = open(PWFILE).read().strip()
 
-BASE = [CLIENT, "--username", "qa", "--password", PASSWORD, "--login-host", "127.0.0.1",
-        "--login-port", "44453", "--log-level", "warning"]
+BASE = [CLIENT, "--username", os.environ.get("QA_USERNAME", "qa"), "--password", PASSWORD,
+        "--login-host", os.environ.get("QA_LOGIN_HOST", "127.0.0.1"),
+        "--login-port", os.environ.get("QA_LOGIN_PORT", "44453"), "--log-level", "warning"]
 
 QUIET = ("getTemplate", "\"event\":\"objectAppeared\"", "\"event\":\"moved\"", "\"event\":\"objectMoved\"", "heartbeat")
 
@@ -43,7 +55,14 @@ def show(line):
 
 def create(name, profession):
     args = BASE + ["--create-character", "--char-name", name, "--char-profession", profession]
-    p = subprocess.run(args, capture_output=True, text=True, timeout=180, cwd=WORK)
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=180, cwd=WORK)
+    except subprocess.TimeoutExpired as e:
+        # The exception's text holds the command line, password included: print only the output.
+        out = ((e.stdout or b"").decode(errors="replace") + (e.stderr or b"").decode(errors="replace"))
+        print(out.replace(PASSWORD, "***")[-3000:])
+        print("timed out after 180 s")
+        sys.exit(1)
     out = (p.stdout + p.stderr).replace(PASSWORD, "***")
     print(out[-3000:])
     print("exit", p.returncode)
@@ -190,7 +209,7 @@ if __name__ == "__main__":
         name = sys.argv[2]
         steps = sys.stdin.read().splitlines()
         # The character is picked by first name through the options file.
-        opts = HOME + "/swg-test/qa-opts.json"
+        opts = HOME + "/swg-test/qa" + SUFFIX + "-opts.json"
         json.dump({"characterFirstname": name, "logoutMode": "safe", "world": {"events": True, "moveEventMs": 5000, "nearbyMoveEventMs": 60000}, "actions": [{"action": "zoneInCharacter"}, {"action": "stayConnected", "reconnect": False}]}, open(opts, "w"))
         BASE += ["--options-json", opts]
         session(name, steps)
