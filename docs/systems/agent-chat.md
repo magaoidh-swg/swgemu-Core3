@@ -65,7 +65,7 @@ goes from the client packet straight to `ChatManager::sendMail`, with no Lua eve
 an exact match on the two endpoint keys, because the endpoint patterns are unanchored
 regular expressions).
 
-The agent's side is in `magaoidh-swg/swg-gamemaster`, and it has two readers of the
-inbox, of which only one may read it at a time: the OpenClaw channel plugin
-`plugins/swg-emu-precu`, for an agent host, or the game master service itself with
-`tellIntake` on (`drivers/core3/intake.ts`, `chat.ts`).
+The agent's side is in `magaoidh-swg/swg-gamemaster`: the game master service reads the
+inbox itself with `tellIntake` on (`drivers/core3/intake.ts`, `chat.ts`). Only one reader may
+poll it at a time. (An OpenClaw channel plugin, `swg-emu-precu`, read it before; it has been
+removed.)

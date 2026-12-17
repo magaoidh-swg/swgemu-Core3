@@ -33,8 +33,7 @@ cd MMOCoreORB/build/unix/ninja && ninja -j6 core3 core3client
 - Lua only: `luac5.3 -p <file>` (run from a writable directory, e.g. `cd /tmp`).
 - Companions: `lua5.3 companions.test.lua` in
   `MMOCoreORB/bin/scripts/custom_scripts/screenplays/companions/`.
-- openclaw-swg: `npm run typecheck && npm test` in WSL. On Windows 55 docker/socket
-  tests fail by design. There is no CI.
+- swg-gamemaster: its own checks and CI; see its `AGENTS.md`.
 
 ## Local test server
 
