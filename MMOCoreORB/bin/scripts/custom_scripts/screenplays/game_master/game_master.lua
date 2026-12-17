@@ -4,6 +4,12 @@
 -- bin/scripts/custom_scripts/screenplays/screenplays.lua; that file needs:
 --   includeFile("../custom_scripts/screenplays/game_master/game_master.lua")
 --
+-- Why: an agent runs events and helps players on a server with no staff online.
+-- What: spawn, move (on the planet, or a player to another planet, #118),
+-- combat, groups, items, tagged records, timed events, a sandboxed eval.
+-- How: plain screenplay Lua over stock bindings plus the fork's dm* bindings;
+-- reference in README.md beside this file, system doc docs/systems/game-master.md.
+--
 -- Top-level code only defines functions. It does not register observers,
 -- events or hooks. Tags, event steps and budgets live in shared memory
 -- because each worker thread has its own Lua state.
@@ -674,6 +680,20 @@ local function position_of(pointer)
 	}
 end
 
+-- The position inside the object's cell (the world position outdoors).
+local function local_position_of(pointer)
+	local object = scene_of(pointer)
+	if object == nil or type(object.getPositionX) ~= "function" then
+		return nil
+	end
+	return {
+		x = object:getPositionX(),
+		z = object:getPositionZ(),
+		y = object:getPositionY(),
+		parent = object:getParentID(),
+	}
+end
+
 local function store_undo(record)
 	sm_set(KEY_UNDO, json_encode(record))
 end
@@ -804,13 +824,86 @@ function GameMaster:_despawn(spec)
 	return {ok = true, action = "despawn", id = id, tag = tag ~= "" and tag or nil, database = database}
 end
 
-local function apply_move(pointer, pos)
+local function zone_of(pointer)
 	local object = scene_of(pointer)
-	if object == nil or type(object.teleport) ~= "function" then
+	if object == nil or type(object.getZoneName) ~= "function" then
+		return nil
+	end
+	local ok, name = pcall(function() return object:getZoneName() end)
+	if ok and type(name) == "string" and name ~= "" then
+		return name
+	end
+	return nil
+end
+
+-- A move to another planet is for a player who is in the world and online:
+-- switchZone on an offline or link-dead character would put it in the world.
+local function player_online(pointer)
+	if not is_player(pointer) then
+		return false
+	end
+	local creature = creature_of(pointer)
+	if creature == nil or type(creature.getPlayerObject) ~= "function" or type(PlayerObject) ~= "function" then
+		return false
+	end
+	local okGhost, ghost = pcall(function() return creature:getPlayerObject() end)
+	if not okGhost or ghost == nil then
+		return false
+	end
+	local okOnline, online = pcall(function() return PlayerObject(ghost):isOnline() end)
+	return okOnline and online == true
+end
+
+-- zone is set only when the move changes planet (or undoes such a move):
+-- then the engine's switchZone moves the player, as stock screenplays do.
+-- Without it the move stays on the planet with teleport, as before.
+local function apply_move(pointer, pos, zone)
+	local object = scene_of(pointer)
+	if object == nil then
+		return false
+	end
+	if zone ~= nil and zone ~= zone_of(pointer) then
+		if type(object.switchZone) ~= "function" then
+			return false
+		end
+		object:switchZone(zone, pos.x, pos.z, pos.y, pos.parent or 0)
+		return true
+	end
+	if type(object.teleport) ~= "function" then
 		return false
 	end
 	object:teleport(pos.x, pos.z, pos.y, pos.parent or 0)
 	return true
+end
+
+-- The zone of a move to another planet, or nil when the move stays on the
+-- planet. Returns nil, error payload when the zone is refused.
+local function cross_zone(pointer, raw)
+	local zone = unescape(raw)
+	if blank(zone) then
+		return nil
+	end
+	if type(zone) ~= "string" or not zone:match("^[%w_]+$") or zone:find("space", 1, true) then
+		return nil, {ok = false, error = "bad_argument", field = "zone", action = "move"}
+	end
+	local current = zone_of(pointer)
+	if zone == current then
+		return nil
+	end
+	if type(isZoneEnabled) ~= "function" then
+		return nil, {ok = false, error = "not_available", binding = "isZoneEnabled", action = "move"}
+	end
+	local okEnabled, enabled = pcall(isZoneEnabled, zone)
+	if not okEnabled or enabled ~= true then
+		return nil, {ok = false, error = "zone_not_loaded", zone = zone, action = "move"}
+	end
+	if not is_player(pointer) then
+		return nil, {ok = false, error = "players_only", action = "move"}
+	end
+	if current == nil or not player_online(pointer) then
+		return nil, {ok = false, error = "player_not_online", action = "move"}
+	end
+	return zone
 end
 
 function GameMaster:_move(spec)
@@ -828,21 +921,25 @@ function GameMaster:_move(spec)
 		if undo == nil or undo.action ~= "move" or id_string(undo.id) ~= id_string(info.id or pointer_id(pointer)) then
 			return {ok = false, error = "nothing_to_undo", action = "move"}
 		end
+		-- undo.zone is set only when the stored move changed planet.
+		if undo.zone ~= nil and undo.zone ~= zone_of(pointer) and not player_online(pointer) then
+			return {ok = false, error = "player_not_online", action = "move"}
+		end
 		if not flag(spec.dry) then
-			apply_move(pointer, undo.previous)
+			apply_move(pointer, undo.previous, undo.zone)
 			sm_del(KEY_UNDO)
 		end
-		audit("move", {undo = true, id = undo.id, previous = previous, restore = undo.previous, dry = flag(spec.dry)})
-		return {ok = true, action = "move", undo = true, dry = flag(spec.dry) or nil, id = undo.id, previous = previous, restored = undo.previous}
+		audit("move", {undo = true, id = undo.id, previous = previous, restore = undo.previous, zone = undo.zone, dry = flag(spec.dry)})
+		return {ok = true, action = "move", undo = true, dry = flag(spec.dry) or nil, id = undo.id, previous = previous, restored = undo.previous, zone = undo.zone}
 	end
-	local moveParent = tonumber(spec.parent) or previous.parent or 0
-	local moveZone = nil
-	local moving = scene_of(pointer)
-	if moving ~= nil and type(moving.getZoneName) == "function" then
-		local okZone, name = pcall(function() return moving:getZoneName() end)
-		if okZone then moveZone = name end
+	local currentZone = zone_of(pointer)
+	local newZone, zoneErr = cross_zone(pointer, spec.zone)
+	if zoneErr ~= nil then
+		return zoneErr
 	end
-	local moveZ = resolve_z(spec.z, tonumber(spec.x), tonumber(spec.y), moveZone, moveParent)
+	-- On another planet the old cell means nothing: outdoors unless a cell is given.
+	local moveParent = tonumber(spec.parent) or (newZone == nil and previous.parent) or 0
+	local moveZ = resolve_z(spec.z, tonumber(spec.x), tonumber(spec.y), newZone or currentZone, moveParent)
 	if tonumber(spec.x) == nil or moveZ == nil or tonumber(spec.y) == nil then
 		return {ok = false, error = "bad_argument", field = "position", action = "move"}
 	end
@@ -853,13 +950,21 @@ function GameMaster:_move(spec)
 		parent = moveParent,
 	}
 	if flag(spec.dry) then
-		audit("move", {dry = true, id = info.id, previous = previous, target = target})
-		return {ok = true, dry = true, action = "move", id = info.id, previous = previous, target = target}
+		audit("move", {dry = true, id = info.id, previous = previous, target = target, zone = newZone, from = newZone and currentZone})
+		return {ok = true, dry = true, action = "move", id = info.id, previous = previous, target = target, zone = newZone, from = newZone and currentZone}
 	end
-	apply_move(pointer, target)
-	store_undo({action = "move", id = info.id, tag = info.tag, previous = previous})
-	audit("move", {id = info.id, tag = info.tag, previous = previous, target = target})
-	return {ok = true, action = "move", id = info.id, tag = info.tag, previous = previous}
+	-- The undo record keeps the planet to go back to when this move leaves it,
+	-- and inside a cell the position in that cell (switchZone takes it so).
+	local back = previous
+	if newZone ~= nil and (previous.parent or 0) ~= 0 then
+		back = local_position_of(pointer) or previous
+	end
+	if not apply_move(pointer, target, newZone) then
+		return {ok = false, error = "move_failed", action = "move", id = info.id}
+	end
+	store_undo({action = "move", id = info.id, tag = info.tag, previous = back, zone = newZone and currentZone})
+	audit("move", {id = info.id, tag = info.tag, previous = previous, target = target, zone = newZone, from = newZone and currentZone})
+	return {ok = true, action = "move", id = info.id, tag = info.tag, previous = previous, zone = newZone, from = newZone and currentZone}
 end
 
 function GameMaster:_follow(spec)
@@ -1544,7 +1649,10 @@ function GameMaster:_undo()
 		return {ok = false, error = "object_not_found", action = "undo", id = undo.id}
 	end
 	if undo.action == "move" then
-		apply_move(pointer, undo.previous)
+		if undo.zone ~= nil and undo.zone ~= zone_of(pointer) and not player_online(pointer) then
+			return {ok = false, error = "player_not_online", action = "undo", id = undo.id}
+		end
+		apply_move(pointer, undo.previous, undo.zone)
 	elseif undo.action == "credits" then
 		restore_credits(pointer, undo.previous)
 	else
@@ -1580,8 +1688,20 @@ function GameMaster:despawn(first, ...)
 end
 
 function GameMaster:move(first, ...)
-	local spec = native_or_console(first, function(ref, x, z, y, parent, dry, undo)
-		return {ref = ref, x = x, z = z, y = y, parent = parent, dry = dry, undo = undo}
+	-- The console drops empty arguments (a::b is a:b), so the zone is a keyword
+	-- argument, zone=<name>, anywhere after the ref.
+	local spec = native_or_console(first, function(ref, ...)
+		local zone = nil
+		local rest = {}
+		for _, arg in ipairs({...}) do
+			if type(arg) == "string" and arg:sub(1, 5) == "zone=" then
+				zone = arg:sub(6)
+			else
+				rest[#rest + 1] = arg
+			end
+		end
+		local x, z, y, parent, dry, undo = table.unpack(rest, 1, 6)
+		return {ref = ref, x = x, z = z, y = y, parent = parent, dry = dry, undo = undo, zone = zone}
 	end, ...)
 	return finish(self:_move(spec))
 end
