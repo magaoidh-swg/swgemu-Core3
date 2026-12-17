@@ -8,7 +8,8 @@
 --       invites the agent to run something small. Nothing is posted unless the
 --       agent is polling (AgentChat), so it costs nothing when the agent is off.
 -- How:  wraps PlayerTriggers (login, logout) and CityControlLanding, observes
---       BADGEAWARDED and PLAYERKILLED on each player, and calls dmAgentEvent
+--       BADGEAWARDED and PLAYERKILLED on each player (one of each, however
+--       many times the player logs in, #125), and calls dmAgentEvent
 --       (GameMasterBindings.cpp). The online roster is shared memory.
 --       Docs: docs/systems/game-master.md. Issue: magaoidh-swg/openclaw-swg#24.
 
@@ -79,6 +80,23 @@ function GmEvents.setOnline(name, online)
 	writeStringData(GmEvents.ROSTER_KEY, table.concat(names, ","))
 end
 
+-- One badge and one death observer per character (#125). The creature stays in
+-- memory between sessions with its observers, so each login used to add another
+-- pair and one death posted once per login. Drop this screenplay's own observers
+-- (by play and key, all copies) before creating one of each: that also clears the
+-- copies already piled up on a character, at its next login.
+GmEvents.OBSERVERS = {
+	{BADGEAWARDED, "onBadge"},
+	{PLAYERKILLED, "onKilled"},
+}
+
+function GmEvents.observe(pPlayer)
+	for _, observer in ipairs(GmEvents.OBSERVERS) do
+		dropObserver(observer[1], "GmEvents", observer[2], pPlayer)
+		createObserver(observer[1], "GmEvents", observer[2], pPlayer)
+	end
+end
+
 function GmEvents:onLogin(pPlayer)
 	if (pPlayer == nil or isCompanion(pPlayer)) then
 		return
@@ -86,8 +104,7 @@ function GmEvents:onLogin(pPlayer)
 
 	local name = nameOf(pPlayer)
 	GmEvents.setOnline(name, true)
-	createObserver(BADGEAWARDED, "GmEvents", "onBadge", pPlayer)
-	createObserver(PLAYERKILLED, "GmEvents", "onKilled", pPlayer)
+	GmEvents.observe(pPlayer)
 	GmEvents.post(string.format("event login: %s logged in at %s. Online: %s", name, placeOf(pPlayer), table.concat(GmEvents.roster(), ", ")))
 end
 
