@@ -58,7 +58,7 @@ default to the upstream repository.
    add `docs/systems/<system>.md`; update `docs/process/custom-content-inventory.md`
    for any C++ or stock-file edit; link new docs from `docs/README.md` and the table in
    `MAGAOIDH.md`.
-5. **Build and test** (skill `swg-build-test`): `ninja core3` in WSL, `luac5.3 -p` on
+5. **Build and test** (skill `swg-build-test`): `dev.sh build` (Docker), `luac5.3 -p` on
    changed Lua, `lua5.3 companions.test.lua` when companions change, and the change
    tried in game on the local test server with the headless client.
    After changing a skill (`.agents/skills/`), run `sh .agents/check-skills.sh`: the
@@ -91,7 +91,7 @@ closed and Done.
 
 ## Other skills here
 
-- `swg-build-test`: building in WSL, the local test server, the headless client, and the
+- `swg-build-test`: building in Docker, the local test server, the headless client, and the
   live server's test account.
 - `swg-core3-lua`: what this fork adds to the shared `core3-lua` (Lua and engine pitfalls).
 - `swg-deploy`: getting a merged change onto the live server and the agent.
