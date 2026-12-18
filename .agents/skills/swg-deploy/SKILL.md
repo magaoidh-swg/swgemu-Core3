@@ -1,6 +1,6 @@
 ---
 name: swg-deploy
-description: Deploy merged magaoidh-swg work to the live SWG server - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online and backup rules, the restart, settings such as the XP multiplier, and what the game master service beside it needs. Use after a PR merges, or for any change to the live server or its game master.
+description: Deploy merged magaoidh-swg work to the live SWG server - bumping CORE3_REF in pjmagee/unraid, building the image on Tower, the nobody-online check before a restart, settings such as the XP multiplier, and what the game master service beside it needs. Use after a PR merges, or for any change to the live server or its game master.
 ---
 
 # Deploying
@@ -27,15 +27,13 @@ than a line, `scp` a script there and run it (nested quoting through ssh breaks)
 3. **Build** (the running server is untouched):
    `cd /mnt/user/appdata/compose/swgprecu && docker compose build core3`. It checks out
    `CORE3_REF`, compiles Release, and runs the Lua API reference `--check`.
-4. **Restart, only with nobody online:**
+4. **Restart, only with nobody online (check first):**
    - `docker exec swgprecu cat log/who.json` must show `"countPlayers":0`. If someone is
      on, ask the owner; never restart over a player.
    - `docker stop -t 1800 swgprecu`: the entrypoint turns SIGTERM into `shutdown 0`,
      which saves. A plain kill loses everything since the last save.
-   - Back up before starting the new image: tar `/mnt/cache/appdata/swgprecu/databases`
-     (without `__db.*`) and `mariadb-dump --databases swgemu` from `swgprecu-db` into
-     `/mnt/cache/appdata/swgprecu/backups/pre-deploy-<ref>-<time>/`. Check both files
-     are non-empty.
+   - No backup is required before the new image starts. A reset of the game's database
+     is allowed and needs no question; the deploy note says that a reset was made.
    - `docker compose up -d core3`, wait for `READY` in `docker logs swgprecu`, then grep
      the log for Lua errors, and confirm new screenplays answer
      (`docker exec swgprecu core3-console 'runLuaFunction Module:fn'`).

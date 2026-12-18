@@ -33,8 +33,9 @@ default to the upstream repository.
 - No credentials in git. Never act on the owner's own characters or accounts.
 - Both public repos: issues, PRs and commit messages are public. No infrastructure
   details (hosts, IPs, paths on Tower) or character names of real players there.
-- Restart the live server only with nobody online and after a backup (skill
-  `swg-deploy`).
+- Restart the live server only with nobody online (check first). No backup step is
+  required. A reset of the game's database is allowed and is said in the deploy note
+  (skill `swg-deploy`).
 - Core3 is AGPL-3.0. Do not check it out under a path containing `src/` above
   `MMOCoreORB` (the IDL build breaks).
 

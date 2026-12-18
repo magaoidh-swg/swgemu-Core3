@@ -44,7 +44,8 @@ the front matter or the table above disagree.
 - Pass `-R magaoidh-swg/swgemu-Core3` (or the right repo) to `gh`; this is a fork.
 - This repository is public: no credentials, infrastructure details or real players'
   character names in commits, issues or PRs.
-- Restart the live server only with nobody online and after a backup.
+- Restart the live server only with nobody online (check first). No backup step is
+  required. A reset of the game's database is allowed and is said in the deploy note.
 - Both game servers (this Pre-CU one and the NGE one) are private, single-user development
   servers. The live Pre-CU server has a test account with test characters, and live
   verification uses them with the headless client (`swg-build-test`, "The live server's
