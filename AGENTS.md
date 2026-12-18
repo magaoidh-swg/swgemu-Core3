@@ -19,17 +19,17 @@ the same files). Start with `swg-workflow` for any task here.
 
 **Shared skills.** What is true of any Core3 server (Lua and engine pitfalls, where each stock
 rate lives, building and the console) is in the plugin `core3` of
-[magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): skills
+[magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills): skills
 `core3-lua`, `core3-tuning` and `core3-server`. Load them with the fork's skills above.
 
-- Claude Code: `.claude/settings.json` offers the plugin `core3@swg-server-skills` when you
-  trust the folder. By hand: `claude plugin marketplace add magaoidh-swg/swg-server-skills`, then
-  `claude plugin install core3@swg-server-skills`.
-- Codex: `codex plugin marketplace add magaoidh-swg/swg-server-skills`, then
-  `codex plugin add core3@swg-server-skills`.
-- Any other harness: `npx skills add magaoidh-swg/swg-server-skills`.
+- Claude Code: `.claude/settings.json` offers the plugin `core3@swg-agent-skills` when you
+  trust the folder. By hand: `claude plugin marketplace add magaoidh-swg/swg-agent-skills`, then
+  `claude plugin install core3@swg-agent-skills`.
+- Codex: `codex plugin marketplace add magaoidh-swg/swg-agent-skills`, then
+  `codex plugin add core3@swg-agent-skills`.
+- Any other harness: `npx skills add magaoidh-swg/swg-agent-skills`.
 
-A fact true of any Core3 server goes to swg-server-skills (with file and line), not here.
+A fact true of any Core3 server goes to swg-agent-skills (with file and line), not here.
 
 **Pointers.** Claude Code reads `.claude/skills/`, every other harness `.agents/skills/`. Each
 pointer repeats its skill's front matter and names the real file. After adding, renaming or

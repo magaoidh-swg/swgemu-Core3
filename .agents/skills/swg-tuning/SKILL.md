@@ -7,7 +7,7 @@ description: Where this magaoidh-swg Core3 fork tunes the game, on top of the sh
 
 Where stock Core3 keeps each rate, how manager Lua globals and `Core3.*` keys are read, how loot
 rolls really work, and the `config-local.lua` trap are in the shared skill **`core3-tuning`**
-(plugin `core3` of [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills),
+(plugin `core3` of [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills),
 enabled for this repository in `.claude/settings.json`). Read it first.
 
 The current values on this server and every key: `docs/systems/server-rates.md`. What follows is

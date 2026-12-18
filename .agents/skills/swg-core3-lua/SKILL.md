@@ -6,9 +6,9 @@ description: What this magaoidh-swg Core3 fork adds to the shared core3-lua skil
 # Core3 Lua and engine pitfalls (this fork)
 
 The engine pitfalls true of any Core3 server are in the shared skill **`core3-lua`** (plugin
-`core3` of [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills),
+`core3` of [magaoidh-swg/swg-agent-skills](https://github.com/magaoidh-swg/swg-agent-skills),
 enabled for this repository in `.claude/settings.json`; other harnesses:
-`npx skills add magaoidh-swg/swg-server-skills`). Read it first: load order, one Lua state per
+`npx skills add magaoidh-swg/swg-agent-skills`). Read it first: load order, one Lua state per
 worker thread, wrapping stock functions, `DUPLICATE_CONVO`, exceptions through `pcall`, unloaded
 container slots, the shared object wrappers, object ids, radial labels, client windows, droid
 templates, link-dead sessions. The console (`runLuaFunction`, `reloadscreenplays`) is in the

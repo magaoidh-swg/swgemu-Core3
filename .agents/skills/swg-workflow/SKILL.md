@@ -17,7 +17,7 @@ docs) before changing anything.
 | `magaoidh-swg/swg-gamemaster` (public; earlier name `openclaw-swg`) | The game master: a service with one driver per engine (`drivers/core3` here) that reads this server's agent inbox itself | Its README is the index |
 | `pjmagee/unraid` (private) | Deployment: `stacks/swgprecu` (image build, `CORE3_REF` pin, env settings, the game master's version pin) | Gets automated backup commits from Tower: pull before editing |
 | `magaoidh-swg/swgemu-engine3` | engine3 fork (one build fix) | Submodule `MMOCoreORB/utils/engine3` |
-| `magaoidh-swg/swg-server-skills` (public, MIT) | Engine skills for any Core3 server: plugin `core3` (`core3-lua`, `core3-tuning`, `core3-server`) | Enabled here by `.claude/settings.json`; a fact true of any Core3 server goes there, with file and line |
+| `magaoidh-swg/swg-agent-skills` (public, MIT) | Engine skills for any Core3 server: plugin `core3` (`core3-lua`, `core3-tuning`, `core3-server`) | Enabled here by `.claude/settings.json`; a fact true of any Core3 server goes there, with file and line |
 
 Remotes: `origin` is magaoidh-swg; `upstream` is the original, fetch only. Nothing is
 proposed upstream. Always pass `-R magaoidh-swg/<repo>` to `gh`: in a fork it can
