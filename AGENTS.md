@@ -12,7 +12,7 @@ the same files). Start with `swg-workflow` for any task here.
 | Skill | Use it for |
 |---|---|
 | [`swg-workflow`](.agents/skills/swg-workflow/SKILL.md) | How work is done: repos, issues and the org board, branches and PRs, Why/What/How, `custom_scripts` placement, docs, Definition of Done |
-| [`swg-build-test`](.agents/skills/swg-build-test/SKILL.md) | Building in WSL, Lua checks, the local test server, in-game tests with the headless client, the live server's test account |
+| [`swg-build-test`](.agents/skills/swg-build-test/SKILL.md) | Building in Docker, Lua checks, the local test server, in-game tests with the headless client, the live server's test account |
 | [`swg-core3-lua`](.agents/skills/swg-core3-lua/SKILL.md) | What this fork adds to the shared `core3-lua`: `custom_scripts` placement, fork bindings and fixes (`dmObjectKinds`, `isServerControlled`), companion radials, the Lua API reference |
 | [`swg-deploy`](.agents/skills/swg-deploy/SKILL.md) | Getting merged work onto the live server, and what its game master needs |
 | [`swg-tuning`](.agents/skills/swg-tuning/SKILL.md) | What this fork adds to the shared `core3-tuning`: `Core3.Rates`, `LootFlatChances`, manager overrides through `runCustomManagerConfig`, the agent's overrides |

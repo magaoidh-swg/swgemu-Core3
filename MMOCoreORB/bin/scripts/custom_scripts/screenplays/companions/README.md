@@ -212,7 +212,8 @@ conversation packet can carry.
 
 ## Tests
 
-From this directory, in WSL:
+From this directory, in the build container (`MMOCoreORB/utils/local_test_server/dev.sh sh`;
+there the commands are `lua5.3` and `luac5.3`):
 
 ```
 lua companions.test.lua

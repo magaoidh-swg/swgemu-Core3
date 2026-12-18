@@ -1,0 +1,4 @@
+dev.sh text eol=lf
+run.sh text eol=lf
+qa.py text eol=lf
+docker/Dockerfile text eol=lf

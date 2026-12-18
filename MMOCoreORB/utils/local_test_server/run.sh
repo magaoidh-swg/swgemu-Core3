@@ -9,6 +9,8 @@
 #
 # Needs: core3 built in MMOCoreORB/bin (see docs/building.md), Docker in the distro,
 # and the client's .tre files in $SWG_TEST/tre (not redistributable, not in git).
+# Inside the build container (utils/local_test_server/dev.sh server) there is no Docker:
+# dev.sh starts the database beside it and names it in SWG_TEST_DB_HOST.
 # Connect a game client to 127.0.0.1:44453; accounts are created on first login.
 set -euo pipefail
 
@@ -19,12 +21,14 @@ SWG_TEST=${SWG_TEST:-$HOME/swg-test}
 run=$SWG_TEST/bin
 db_container=swg-test-db
 db_port=${SWG_TEST_DB_PORT:-3307}
+db_host=${SWG_TEST_DB_HOST:-}   # set: a database someone else runs, reached over the network
 zones=${SWG_TEST_ZONES:-tutorial tatooine}
 
 say() { printf '[test-server] %s\n' "$*"; }
 die() { say "FATAL: $*" >&2; exit 1; }
 
 if [ "${1:-}" = "--stop" ]; then
+  [ -z "$db_host" ] || die "the database is not this script's: stop it where it was started"
   docker stop "$db_container" >/dev/null 2>&1 && say "database stopped" || say "database was not running"
   exit 0
 fi
@@ -35,6 +39,7 @@ fi
 mkdir -p "$SWG_TEST" "$run/conf" "$run/databases" "$run/log" "$run/navmeshes" "$SWG_TEST/mysql"
 
 if [ "${1:-}" = "--reset" ]; then
+  [ -z "$db_host" ] || die "the database is not this script's: reset it where it was started"
   say "wiping the test world and database"
   docker rm -f "$db_container" >/dev/null 2>&1 || true
   rm -rf "$run/databases"/* "$run/log"/* "$SWG_TEST/mysql"
@@ -50,7 +55,9 @@ dbpass=$(cat "$SWG_TEST/.db-password")
 dbsecret=$(cat "$SWG_TEST/.db-secret")
 
 # ── database ────────────────────────────────────────────────────────────────────
-if ! docker ps --format '{{.Names}}' | grep -qx "$db_container"; then
+if [ -n "$db_host" ]; then
+  say "using the database at $db_host:$db_port"
+elif ! docker ps --format '{{.Names}}' | grep -qx "$db_container"; then
   if docker ps -a --format '{{.Names}}' | grep -qx "$db_container"; then
     docker start "$db_container" >/dev/null
   else
@@ -62,7 +69,11 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$db_container"; then
   say "database container started on 127.0.0.1:$db_port"
 fi
 
-sql() { docker exec -i -e MYSQL_PWD="$dbpass" "$db_container" mariadb -u swgemu "$@"; }
+if [ -n "$db_host" ]; then
+  sql() { MYSQL_PWD="$dbpass" mariadb -h "$db_host" -P "$db_port" -u swgemu "$@"; }
+else
+  sql() { docker exec -i -e MYSQL_PWD="$dbpass" "$db_container" mariadb -u swgemu "$@"; }
+fi
 
 for i in $(seq 1 60); do
   sql -e 'SELECT 1' swgemu >/dev/null 2>&1 && break
@@ -93,7 +104,7 @@ zone_list=$(for z in $zones; do printf '"%s", ' "$z"; done)
 
 cat > "$run/conf/config-local.lua" <<EOF
 -- Written by utils/local_test_server/run.sh. Test server only.
-Core3.DBHost = "127.0.0.1"
+Core3.DBHost = "${db_host:-127.0.0.1}"
 Core3.DBPort = $db_port
 Core3.DBName = "swgemu"
 Core3.DBUser = "swgemu"

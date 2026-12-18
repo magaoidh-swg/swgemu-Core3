@@ -24,7 +24,7 @@ What this fork of Core3 adds, how it is built, and how new work is done. Start a
 
 | | |
 |---|---|
-| Building in WSL, and the server image | [building.md](building.md) |
+| Building in Docker, and the server image | [building.md](building.md) |
 | Local test server | [tooling/local-test-server.md](tooling/local-test-server.md) |
 | Headless client (`core3client`), the in-game test tool | [tooling/headless-client.md](tooling/headless-client.md) |
 | Lua API reference generator | [tooling/lua-api-reference.md](tooling/lua-api-reference.md) |
